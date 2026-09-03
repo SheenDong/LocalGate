@@ -1,0 +1,43 @@
+name: 缺陷报告
+description: 报告 LocalGate 的异常行为
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 请不要提交 API Key、请求正文、真实供应商配置或其他敏感信息。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 请说明期望行为和实际行为。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开...
+        2. 配置...
+        3. 触发...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LocalGate 版本
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: macOS 版本、客户端名称与版本、安装来源
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图
+      description: 请先脱敏。

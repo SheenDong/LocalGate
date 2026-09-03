@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LocalGate 菜单栏快捷窗口 · 设计原型</title>
+<style>
+:root {
+  --lg-primitive-ink-900: #111A3A;
+  --lg-primitive-ink-700: #344064;
+  --lg-primitive-ink-500: #606A86;
+  --lg-primitive-canvas-0: #FFFFFF;
+  --lg-primitive-canvas-50: #F8F8FC;
+  --lg-primitive-canvas-100: #F1F0FA;
+  --lg-primitive-canvas-200: #E5E3F2;
+  --lg-primitive-lime-500: #DDF64C;
+  --lg-primitive-lime-300: #EAFB8D;
+  --lg-primitive-lavender-500: #A88FF0;
+  --lg-primitive-lavender-200: #DED5FA;
+  --lg-primitive-coral-500: #FF7A61;
+  --lg-primitive-coral-200: #FFD0C5;
+  --lg-primitive-success-500: #35B978;
+  --lg-primitive-success-100: #D7F3E6;
+  --lg-primitive-success-700: #16754A;
+  --lg-primitive-danger-500: #E85C66;
+  --lg-primitive-danger-100: #F9D8DC;
+  --lg-primitive-danger-800: #9F2D38;
+
+  --lg-color-canvas: var(--lg-primitive-canvas-100);
+  --lg-color-surface: var(--lg-primitive-canvas-50);
+  --lg-color-surface-strong: var(--lg-primitive-canvas-0);
+  --lg-color-surface-muted: var(--lg-primitive-canvas-200);
+  --lg-color-text-primary: var(--lg-primitive-ink-900);
+  --lg-color-text-secondary: var(--lg-primitive-ink-700);
+  --lg-color-text-muted: var(--lg-primitive-ink-500);
+  --lg-color-brand: var(--lg-primitive-lime-500);
+  --lg-color-action-primary: var(--lg-primitive-lime-500);
+  --lg-color-protocol-openai: var(--lg-primitive-lavender-500);
+  --lg-color-protocol-openai-soft: var(--lg-primitive-lavender-200);
+  --lg-color-protocol-anthropic: var(--lg-primitive-coral-500);
+  --lg-color-protocol-anthropic-soft: var(--lg-primitive-coral-200);
+  --lg-color-success: var(--lg-primitive-success-500);
+  --lg-color-success-soft: var(--lg-primitive-success-100);
+  --lg-color-success-on-soft: var(--lg-primitive-success-700);
+  --lg-color-danger: var(--lg-primitive-danger-500);
+  --lg-color-danger-soft: var(--lg-primitive-danger-100);
+  --lg-color-danger-on-soft: var(--lg-primitive-danger-800);
+  --lg-color-border: rgb(17 26 58 / 12%);
+  --lg-color-divider: rgb(17 26 58 / 8%);
+  --lg-radius-control: 12px;
+  --lg-radius-card: 18px;
+  --lg-radius-pill: 999px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  background: var(--lg-color-canvas);
+  color: var(--lg-color-text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 22px;
+}
+button { font: inherit; }
+
+.menu-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  background: rgb(17 26 58 / 8%);
+  font-size: 12px;
+  color: var(--lg-color-text-secondary);
+}
+.menu-bar__icons { display: flex; align-items: center; gap: 16px; }
+.menu-bar__icon { width: 20px; height: 14px; border: 1.8px solid currentColor; border-radius: 4px; }
+.menu-bar__active { display: flex; align-items: center; gap: 8px; color: var(--lg-color-text-primary); font-weight: 600; }
+.menu-bar__active-mark {
+  width: 22px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.8px solid var(--lg-color-text-primary);
+  background:
+    linear-gradient(var(--lg-color-text-primary), var(--lg-color-text-primary)) center / 10px 1.8px no-repeat,
+    linear-gradient(var(--lg-color-text-primary), var(--lg-color-text-primary)) left center / 1.8px 9px no-repeat,
+    linear-gradient(var(--lg-color-text-primary), var(--lg-color-text-primary)) right center / 1.8px 9px no-repeat;
+}
+
+.desktop { margin-top: 48px; position: relative; width: 360px; }
+.popover {
+  width: 100%;
+  max-height: 620px;
+  overflow: hidden;
+  border: 1px solid var(--lg-color-border);
+  border-radius: var(--lg-radius-card);
+  background: var(--lg-color-surface-strong);
+  box-shadow: 0 18px 50px rgb(17 26 58 / 16%);
+}
+.popover__arrow {
+  position: absolute;
+  top: -6px;
+  right: 26px;
+  width: 12px;
+  height: 12px;
+  rotate: 45deg;
+  border-top: 1px solid var(--lg-color-border);
+  border-left: 1px solid var(--lg-color-border);
+  background: var(--lg-color-surface-strong);
+}
+.popover__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand__mark {
+  width: 28px;
+  height: 28px;
+  display: block;
+  object-fit: contain;
+}
+.brand__name { display: block; font-size: 15px; font-weight: 600; line-height: 22px; }
+.brand__status { display: flex; align-items: center; gap: 6px; margin-top: 1px; font-size: 12px; line-height: 18px; color: var(--lg-color-text-muted); }
+.status-dot { width: 7px; height: 7px; border-radius: var(--lg-radius-pill); background: var(--lg-color-success); }
+.brand__meta { font-family: var(--font-mono); }
+
+.icon-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--lg-color-border);
+  border-radius: var(--lg-radius-control);
+  background: transparent;
+  color: var(--lg-color-text-secondary);
+  display: grid;
+  place-items: center;
+}
+.icon-button:hover { background: var(--lg-color-surface-muted); color: var(--lg-color-text-primary); }
+.icon-button svg { width: 16px; height: 16px; }
+
+.stat-band {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 16px;
+  border: 1px solid var(--lg-color-divider);
+  border-radius: var(--lg-radius-card);
+  background: var(--lg-color-surface);
+}
+.stat {
+  min-width: 0;
+  padding: 12px;
+}
+.stat + .stat { border-left: 1px solid var(--lg-color-divider); }
+.stat__label { margin-bottom: 4px; font-size: 12px; line-height: 18px; color: var(--lg-color-text-muted); }
+.stat__value {
+  font: 600 20px/28px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--lg-color-text-primary);
+  white-space: nowrap;
+}
+.stat__unit { font: 500 11px/16px var(--font-mono); color: var(--lg-color-text-muted); margin-left: 2px; }
+
+.section {
+  margin-top: 16px;
+  padding: 0 16px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.section-head h2 { margin: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--lg-color-text-muted); }
+.section-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--lg-color-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.section-action:hover { color: var(--lg-color-text-primary); }
+
+.service-list { border-top: 1px solid var(--lg-color-divider); }
+.service-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lg-color-divider);
+}
+.service-row__protocol {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--lg-radius-pill);
+  background: var(--lg-color-protocol-openai-soft);
+  color: var(--lg-color-text-primary);
+  font: 700 10px/1 var(--font-mono);
+}
+.service-row:nth-child(2) .service-row__protocol { background: var(--lg-color-protocol-anthropic-soft); }
+.service-row__name { font-size: 13px; line-height: 20px; font-weight: 600; }
+.service-row__port { font: 400 11px/16px var(--font-mono); color: var(--lg-color-text-muted); }
+.service-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--lg-radius-pill);
+  background: var(--lg-color-success-soft);
+  color: var(--lg-color-success-on-soft);
+  font-size: 12px;
+  line-height: 18px;
+}
+.service-pill::before { width: 6px; height: 6px; border-radius: var(--lg-radius-pill); background: var(--lg-color-success); content: ""; }
+
+.request-list { border-top: 1px solid var(--lg-color-divider); }
+.request-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lg-color-divider);
+}
+.protocol-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--lg-radius-pill);
+  background: var(--lg-color-protocol-openai-soft);
+  color: var(--lg-color-text-primary);
+  font: 700 10px/1 var(--font-mono);
+}
+.protocol-mark--anthropic { background: var(--lg-color-protocol-anthropic-soft); }
+.request-main { min-width: 0; }
+.request-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.request-model, .request-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request-model { font: 600 13px/20px var(--font-mono); color: var(--lg-color-text-primary); }
+.request-route { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; color: var(--lg-color-text-muted); }
+.request-result { text-align: right; }
+.result-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: var(--lg-radius-pill);
+  background: var(--lg-color-success-soft);
+  color: var(--lg-color-success-on-soft);
+  font-size: 11px;
+  line-height: 16px;
+}
+.result-pill--failed { background: var(--lg-color-danger-soft); color: var(--lg-color-danger-on-soft); }
+.request-latency { display: block; margin-top: 2px; font: 500 11px/16px var(--font-mono); color: var(--lg-color-text-muted); }
+
+.popover__footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  padding: 16px;
+  background: var(--lg-color-surface);
+  border-top: 1px solid var(--lg-color-divider);
+}
+.button {
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--lg-radius-control);
+  padding: 0 14px;
+  color: var(--lg-color-text-primary);
+  background: var(--lg-color-action-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.button:hover { background: var(--lg-primitive-lime-300); }
+.button--secondary { border-color: var(--lg-color-border); background: var(--lg-color-surface-strong); color: var(--lg-color-text-secondary); }
+.button--secondary:hover { background: var(--lg-color-surface-muted); color: var(--lg-color-text-primary); }
+.popover__scroll { max-height: 360px; overflow-y: auto; scrollbar-width: thin; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="menu-bar" aria-hidden="true">
+  <div class="menu-bar__icons">
+    <span>10:05</span>
+    <span class="menu-bar__icon"></span>
+    <span class="menu-bar__active"><span class="menu-bar__active-mark"></span>LocalGate</span>
+  </div>
+</div>
+
+<main class="desktop">
+  <section class="popover" aria-label="LocalGate 菜单栏快捷窗口">
+    <span class="popover__arrow" aria-hidden="true"></span>
+    <header class="popover__header">
+      <div class="brand">
+        <img class="brand__mark" src="../logo/localgate-preview-v2.svg" alt="">
+        <div>
+          <span class="brand__name">LocalGate</span>
+          <span class="brand__status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>运行中 · <span class="brand__meta">8317 / 8318</span></span>
+          </span>
+        </div>
+      </div>
+      <button class="icon-button" type="button" aria-label="刷新余额">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-4"/><path d="M12.5 1.8v2.7H9.8"/></svg>
+      </button>
+    </header>
+
+    <div class="stat-band">
+      <div class="stat">
+        <div class="stat__label">今日请求</div>
+        <div class="stat__value">248</div>
+      </div>
+      <div class="stat">
+        <div class="stat__label">成功率</div>
+        <div class="stat__value">96.8<span class="stat__unit">%</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat__label">首字 P50</div>
+        <div class="stat__value">0.42<span class="stat__unit">s</span></div>
+      </div>
+    </div>
+
+    <section class="section" aria-labelledby="service-title">
+      <div class="section-head">
+        <h2 id="service-title">服务状态</h2>
+        <button class="section-action" type="button">查看日志</button>
+      </div>
+      <div class="service-list">
+        <div class="service-row">
+          <span class="service-row__protocol" aria-hidden="true">O</span>
+          <div>
+            <div class="service-row__name">OpenAI Compatible</div>
+            <div class="service-row__port">127.0.0.1:8317</div>
+          </div>
+          <span class="service-pill">正常</span>
+        </div>
+        <div class="service-row">
+          <span class="service-row__protocol" aria-hidden="true">A</span>
+          <div>
+            <div class="service-row__name">Anthropic Compatible</div>
+            <div class="service-row__port">127.0.0.1:8318</div>
+          </div>
+          <span class="service-pill">正常</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="recent-title">
+      <div class="section-head">
+        <h2 id="recent-title">最近请求</h2>
+        <button class="section-action" type="button">查看全部</button>
+      </div>
+      <div class="popover__scroll">
+        <div class="request-list">
+          <div class="request-row">
+            <span class="protocol-mark" aria-hidden="true">O</span>
+            <div class="request-main">
+              <div class="request-title">
+                <span class="request-model">gpt-5.2</span>
+              </div>
+              <span class="request-route">Codex CLI → DeepSeek</span>
+            </div>
+            <div class="request-result">
+              <span class="result-pill">成功</span>
+              <span class="request-latency">0.38s</span>
+            </div>
+          </div>
+          <div class="request-row">
+            <span class="protocol-mark protocol-mark--anthropic" aria-hidden="true">A</span>
+            <div class="request-main">
+              <div class="request-title">
+                <span class="request-model">sonnet-4.6</span>
+              </div>
+              <span class="request-route">Claude Code → OpenRouter</span>
+            </div>
+            <div class="request-result">
+              <span class="result-pill">成功</span>
+              <span class="request-latency">1.12s</span>
+            </div>
+          </div>
+          <div class="request-row">
+            <span class="protocol-mark" aria-hidden="true">O</span>
+            <div class="request-main">
+              <div class="request-title">
+                <span class="request-model">qwen-3.8</span>
+              </div>
+              <span class="request-route">OpenCode → Qwen · 上游超时</span>
+            </div>
+            <div class="request-result">
+              <span class="result-pill result-pill--failed">失败</span>
+              <span class="request-latency">2.40s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="popover__footer">
+      <button class="button" type="button">打开控制台</button>
+      <button class="button button--secondary" type="button">停止 Router</button>
+      <button class="button button--secondary" type="button">退出</button>
+    </footer>
+  </section>
+</main>
+</body>
+</html>

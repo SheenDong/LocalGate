@@ -1,0 +1,28 @@
+.DS_Store
+.superpowers/
+.idea/
+.vscode/
+node_modules/
+dist/
+target/
+src-tauri/target/
+*.log
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+.env
+.env.*
+!.env.example
+
+# 本地发布产物
+/release/
+
+# 本地 QA 与工作区产物
+.worktrees/
+test-results/
+screenshots/
+
+# 内部文档与本地工作记录
+/docs/
+/AGENTS.md
+/AGENT.md

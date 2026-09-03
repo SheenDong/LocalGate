@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>LocalGate app logo preview</title>
+  <desc>Three violet routes converge through an acid-lime gateway into one stable local route.</desc>
+  <rect width="1024" height="1024" rx="224" fill="#151510"/>
+
+  <g fill="none" stroke="#B9A2EE" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M176 320H264L440 496"/>
+    <path d="M176 512H440"/>
+    <path d="M176 704H264L440 528"/>
+  </g>
+
+  <path d="M456 696V376C456 340.654 484.654 312 520 312H616C651.346 312 680 340.654 680 376V696"
+        fill="none" stroke="#D8ED69" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <circle cx="456" cy="512" r="50" fill="#D8ED69"/>
+  <path d="M456 512H848" fill="none" stroke="#D8ED69" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="568" cy="512" r="30" fill="#151510"/>
+</svg>

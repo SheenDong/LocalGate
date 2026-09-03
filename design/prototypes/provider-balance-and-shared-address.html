@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LocalGate 供应商公共地址与余额查询原型</title>
+  <link rel="stylesheet" href="../../src/styles/tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; min-width: 1000px; height: 100%; min-height: 600px; margin: 0; }
+    body {
+      overflow: hidden;
+      background: var(--color-bg);
+      color: var(--color-text);
+      font-family: var(--font-sans);
+    }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    .prototype-shell {
+      display: grid;
+      grid-template-columns: var(--lg-shell-dock-expanded) minmax(0, 1fr);
+      width: 100%;
+      height: 100%;
+    }
+    .prototype-dock {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 22px 16px 18px;
+      background: var(--color-sidebar);
+    }
+    .prototype-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 44px;
+      padding: 0 8px;
+    }
+    .prototype-brand img { width: 34px; height: 34px; object-fit: contain; }
+    .prototype-brand strong { display: block; font-size: 15px; line-height: 20px; }
+    .prototype-brand span { display: block; margin-top: 2px; color: var(--color-text-faint); font-size: 10px; line-height: 14px; }
+    .prototype-nav { display: grid; gap: 5px; margin-top: 28px; }
+    .prototype-nav button {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      width: 100%;
+      min-height: 42px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: transparent;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 650;
+      text-align: left;
+    }
+    .prototype-nav button[aria-current="page"] { background: var(--lg-primitive-lime-300); }
+    .prototype-nav i {
+      display: grid;
+      place-items: center;
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--lg-primitive-canvas-100);
+      font: normal 700 11px/1 var(--font-mono);
+    }
+    .prototype-dock__status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: auto;
+      padding: 10px 12px;
+      color: var(--lg-primitive-success-700);
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .prototype-dock__status i { width: 8px; height: 8px; border-radius: 50%; background: var(--lg-primitive-success-500); }
+    .prototype-main { display: grid; grid-template-rows: var(--lg-shell-drag-height) minmax(0, 1fr); min-width: 0; min-height: 0; }
+    .prototype-drag { min-height: var(--lg-shell-drag-height); }
+    .prototype-viewport { min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--lg-page-gutter-wide) var(--lg-page-gutter-wide); }
+    .prototype-view { display: none; width: 100%; min-width: 0; }
+    .prototype-view.is-active { display: block; }
+    .page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 20px;
+    }
+    .page-head__title { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+    .page-head h1 { margin: 0; font-size: 28px; line-height: 36px; letter-spacing: 0; }
+    .page-head p { margin: 7px 0 0; color: var(--color-text-faint); font-size: 13px; line-height: 20px; }
+    .page-head__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 0 0 auto; }
+    .draft-state {
+      min-height: 24px;
+      padding: 4px 10px;
+      border-radius: var(--lg-radius-pill);
+      background: var(--lg-primitive-warning-100);
+      color: var(--lg-primitive-warning-700);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .button-primary, .button-secondary, .icon-button {
+      display: inline-grid;
+      place-items: center;
+      min-height: 40px;
+      border-radius: var(--radius-control);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 750;
+    }
+    .button-primary { padding: 0 16px; border: 0; background: var(--color-acid); }
+    .button-secondary { padding: 0 15px; border: 1px solid var(--color-border); background: var(--lg-primitive-canvas-0); }
+    .icon-button { width: 36px; min-height: 36px; padding: 0; border: 1px solid var(--color-border); background: var(--lg-primitive-canvas-0); font: 700 16px/1 var(--font-sans); }
+    .icon-button:disabled { cursor: not-allowed; opacity: .45; }
+    .icon-button:focus-visible, .button-primary:focus-visible, .button-secondary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .switch input:focus-visible + span {
+      outline: var(--lg-focus-ring-width) solid var(--ui-information);
+      outline-offset: 2px;
+    }
+    .workbench {
+      width: 100%;
+      min-width: 0;
+      padding: 20px;
+      border-radius: var(--radius-surface);
+      background: var(--lg-color-surface-strong);
+      container-type: inline-size;
+    }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .connection-grid { margin-top: 16px; }
+    .form-field { display: grid; min-width: 0; gap: 8px; color: var(--color-text-muted); font-size: 12px; font-weight: 700; }
+    .form-field > span { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+    .form-field small { color: var(--color-text-faint); font-size: 10px; font-weight: 500; }
+    .form-field input, .form-field select, .form-field textarea {
+      width: 100%;
+      min-width: 0;
+      height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius-control);
+      outline: 0;
+      background: var(--lg-color-surface-strong);
+      color: var(--color-text);
+      font-size: 13px;
+    }
+    .form-field textarea { min-height: 92px; padding-block: 10px; resize: vertical; font-family: var(--font-mono); line-height: 20px; }
+    .secret-field { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; height: 40px; padding-right: 4px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); }
+    .secret-field input { height: 38px; border: 0; }
+    .secret-field button { width: 30px; height: 30px; border: 0; background: transparent; cursor: pointer; color: var(--color-text-muted); }
+    .switch { position: relative; display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; cursor: pointer; font-size: 10px; font-weight: 650; }
+    .switch input {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .switch > span { position: relative; width: 32px; height: 18px; border-radius: var(--lg-radius-pill); background: var(--lg-primitive-canvas-200); box-shadow: inset 0 0 0 1px var(--color-border-strong); transition: background 140ms ease; }
+    .switch > span::after { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--lg-primitive-canvas-0); box-shadow: 0 1px 3px rgb(17 26 58 / 22%); content: ""; transition: transform 140ms ease; }
+    .switch input:checked + span { background: var(--lg-primitive-lime-500); }
+    .switch input:checked + span::after { transform: translateX(14px); }
+    .protocol-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
+    .protocol-card { position: relative; min-width: 0; overflow: hidden; padding: 18px; border: 1px solid var(--color-border); border-radius: var(--lg-radius-card); background: var(--lg-primitive-canvas-50); }
+    .protocol-card.is-openai { background: color-mix(in srgb, var(--lg-color-protocol-openai-soft) 46%, var(--lg-primitive-canvas-0)); }
+    .protocol-card__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .protocol-card__identity { display: flex; align-items: center; gap: 10px; }
+    .protocol-mark { display: grid; place-items: center; flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; color: var(--lg-primitive-canvas-0); font: 800 11px/1 var(--font-mono); }
+    .is-openai .protocol-mark { background: var(--lg-color-protocol-openai); }
+    .is-anthropic .protocol-mark { background: var(--lg-color-protocol-anthropic); }
+    .protocol-card__identity strong, .protocol-card__identity small { display: block; }
+    .protocol-card__identity strong { font-size: 13px; line-height: 18px; }
+    .protocol-card__identity small { margin-top: 2px; color: var(--color-text-faint); font-size: 10px; }
+    .protocol-card .form-field { margin-top: 18px; }
+    .protocol-card__hint { margin: 7px 0 0; color: var(--color-text-faint); font-size: 10px; line-height: 16px; }
+    .protocol-card__row { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 12px; }
+    .protocol-state { display: flex; align-items: center; gap: 7px; margin-top: 14px; color: var(--lg-primitive-success-700); font-size: 10px; font-weight: 650; }
+    .protocol-state i { width: 7px; height: 7px; border-radius: 50%; background: var(--lg-primitive-success-500); }
+    .protocol-state.is-muted { color: var(--color-text-faint); }
+    .protocol-state.is-muted i { background: var(--lg-primitive-ink-300); }
+    .balance-sheet { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-border); }
+    .balance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .balance-head h2, .balance-head p { margin: 0; }
+    .balance-head h2 { font-size: 16px; line-height: 22px; }
+    .balance-head p { margin-top: 5px; color: var(--color-text-faint); font-size: 11px; line-height: 17px; }
+    .balance-head__title-row { display: flex; align-items: center; gap: 9px; }
+    .balance-head__controls { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 0 auto; }
+    .balance-status { min-height: 22px; padding: 3px 8px; border-radius: var(--lg-radius-pill); background: var(--lg-primitive-canvas-200); color: var(--color-text-muted); font-size: 10px; font-weight: 700; line-height: 16px; }
+    .balance-status.is-enabled { background: var(--lg-primitive-success-100); color: var(--lg-primitive-success-700); }
+    .balance-status.is-validating { background: var(--lg-primitive-warning-100); color: var(--lg-primitive-warning-700); }
+    .request-section { padding: 18px 0; border-bottom: 1px solid var(--color-border); }
+    .request-section:first-child { padding-top: 0; }
+    .request-section:last-child { padding-bottom: 0; border-bottom: 0; }
+    .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    .section-head h2, .section-head p { margin: 0; }
+    .section-head h2 { font-size: 14px; line-height: 20px; }
+    .section-head p { margin-top: 4px; color: var(--color-text-faint); font-size: 11px; line-height: 17px; }
+    .request-url-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px 132px 160px; gap: 14px; }
+    .header-line { display: grid; grid-template-columns: minmax(150px, .42fr) minmax(0, 1fr) 36px; gap: 10px; align-items: end; margin-top: 12px; }
+    .header-line .icon-button { margin-bottom: 2px; }
+    .code-editor { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; min-height: 280px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--lg-primitive-canvas-0); font: 12px/21px var(--font-mono); }
+    .code-gutter { padding: 14px 10px; background: var(--lg-primitive-canvas-50); color: var(--color-text-faint); text-align: right; user-select: none; }
+    .code-body { min-width: 0; overflow-x: auto; padding: 14px 16px; white-space: pre; }
+    .code-keyword { color: var(--lg-primitive-info-700); }
+    .code-string { color: var(--lg-primitive-danger-800); }
+    .code-property { color: var(--lg-color-performance); }
+    .script-result { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 44px; margin-top: 12px; padding: 0 14px; border-radius: var(--radius-control); background: var(--lg-primitive-success-100); color: var(--lg-primitive-success-700); font-size: 11px; }
+    .script-result strong { font: 700 13px/1 var(--font-mono); }
+    .script-result.is-idle { background: var(--lg-primitive-canvas-100); color: var(--color-text-muted); }
+    .script-result.is-failed { background: var(--lg-primitive-danger-100); color: var(--lg-primitive-danger-800); }
+    .provider-stage { position: relative; width: 100%; min-height: 494px; padding: 22px; overflow: hidden; border-radius: 28px; background: var(--lg-provider-stage-bg); }
+    .provider-stage__intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    .provider-stage__intro h2, .provider-stage__intro p { margin: 0; }
+    .provider-stage__intro h2 { font-size: 18px; line-height: 28px; }
+    .provider-stage__intro p { margin-top: 4px; color: var(--color-text-faint); font-size: 12px; line-height: 18px; }
+    .provider-stage__count { color: var(--lg-primitive-ink-700); font: 650 13px/20px var(--font-mono); }
+    .provider-object { position: relative; display: grid; grid-template-columns: minmax(200px, 1.15fr) minmax(220px, .9fr) minmax(150px, .65fr) 36px; align-items: center; gap: 16px; min-height: 106px; padding: 16px 18px; overflow: hidden; border-radius: 22px; background: var(--lg-provider-object-bg); }
+    .provider-object::after { position: absolute; top: -38px; right: 112px; width: 108px; height: 108px; border-radius: 50%; background: var(--lg-primitive-lime-300); content: ""; opacity: .75; }
+    .provider-object > * { position: relative; z-index: 1; }
+    .provider-object__identity { display: flex; align-items: center; gap: 13px; min-width: 0; }
+    .provider-logo { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border: 1px solid var(--lg-provider-logo-border); border-radius: 14px; background: var(--lg-provider-logo-bg); font: 800 13px/1 var(--font-mono); }
+    .provider-object__identity strong, .provider-object__identity span { display: block; }
+    .provider-object__identity strong { overflow: hidden; font-size: 15px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+    .provider-object__identity span { margin-top: 5px; color: var(--lg-primitive-success-700); font-size: 11px; font-weight: 600; }
+    .provider-object__identity span::before { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--lg-primitive-success-500); content: ""; }
+    .provider-object__protocols { display: flex; align-items: center; gap: 12px; }
+    .provider-object__protocol { display: flex; align-items: center; gap: 6px; color: var(--lg-primitive-ink-700); font-size: 12px; font-weight: 650; white-space: nowrap; }
+    .provider-object__protocol .protocol-mark { width: 24px; height: 24px; font-size: 9px; }
+    .provider-object__balance { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; text-align: right; }
+    .provider-object__balance strong, .provider-object__balance span { display: block; }
+    .provider-object__balance strong { font: 15px/22px var(--font-mono); white-space: nowrap; }
+    .provider-object__balance span { margin-top: 3px; color: var(--color-text-faint); font-size: 11px; line-height: 16px; white-space: nowrap; }
+    .provider-object__balance .icon-button { flex: 0 0 32px; width: 32px; min-height: 32px; background: transparent; }
+    .provider-object__balance.is-querying .icon-button { color: var(--ui-information); }
+    .provider-object__balance.is-failed span { color: var(--lg-primitive-danger-800); }
+    .provider-object__actions { width: 36px; }
+    [hidden] { display: none !important; }
+    @container (max-width: 759px) {
+      .field-grid, .protocol-grid, .request-url-grid { grid-template-columns: 1fr; }
+      .request-url-grid .request-address-field, .request-url-grid .interval-field { grid-column: auto; }
+    }
+    @media (max-width: 1279px) {
+      .prototype-shell { grid-template-columns: var(--lg-shell-dock-collapsed) minmax(0, 1fr); }
+      .prototype-dock { align-items: center; padding-inline: 12px; }
+      .prototype-brand { justify-content: center; padding: 0; }
+      .prototype-brand div, .prototype-nav button span, .prototype-dock__status span { display: none; }
+      .prototype-nav button { justify-content: center; width: 52px; padding: 0; }
+      .prototype-dock__status { justify-content: center; padding-inline: 0; }
+      .prototype-viewport { padding-right: var(--lg-page-gutter-compact); padding-left: var(--lg-page-gutter-compact); }
+    }
+    @media (max-width: 1099px) {
+      .balance-head { align-items: flex-start; }
+      .balance-head__controls { flex-wrap: wrap; }
+      .provider-object { grid-template-columns: minmax(0, 1fr) 36px; gap: 12px 14px; }
+      .provider-object__identity { grid-column: 1; }
+      .provider-object__protocols { grid-column: 1; }
+      .provider-object__balance { grid-column: 1; justify-content: flex-start; text-align: left; }
+      .provider-object__actions { grid-column: 2; grid-row: 1; }
+    }
+    @media (max-width: 1039px) {
+      .request-url-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .request-url-grid .request-address-field, .request-url-grid .interval-field { grid-column: 1 / -1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="prototype-shell">
+    <aside class="prototype-dock">
+      <div class="prototype-brand">
+        <img alt="LocalGate" src="../logo/localgate-preview-v2.svg" />
+        <div><strong>LocalGate</strong><span>本地模型网关</span></div>
+      </div>
+      <nav aria-label="主要导航" class="prototype-nav">
+        <button type="button"><i>总</i><span>运行总览</span></button>
+        <button aria-current="page" type="button"><i>供</i><span>供应商</span></button>
+        <button type="button"><i>路</i><span>路由策略</span></button>
+        <button type="button"><i>记</i><span>请求记录</span></button>
+        <button type="button"><i>用</i><span>用量与余额</span></button>
+      </nav>
+      <div class="prototype-dock__status"><i></i><span>Router 运行中</span></div>
+    </aside>
+
+    <main class="prototype-main">
+      <div aria-hidden="true" class="prototype-drag"></div>
+      <div class="prototype-viewport">
+        <section class="prototype-view" id="editor-view">
+          <header class="page-head">
+            <div><h1>编辑供应商</h1><p>API Key 仅保存在本机加密凭据文件</p></div>
+            <div class="page-head__actions">
+              <span class="draft-state" id="draft-state">草稿 · 未保存</span>
+              <button class="button-secondary" data-view-target="list-view" type="button">取消</button>
+              <button class="button-primary" id="save-provider" type="button">保存修改</button>
+            </div>
+          </header>
+          <section class="workbench">
+            <div class="field-grid">
+              <label class="form-field"><span>供应商名称</span><input value="My Provider" /></label>
+              <label class="form-field"><span>官网地址</span><input value="https://example.com" /></label>
+            </div>
+            <div class="field-grid connection-grid">
+              <div class="form-field">
+                <span>API Key</span>
+                <span class="secret-field"><input aria-label="API Key" id="api-key" type="password" value="sk-localgate-demo" /><button aria-label="显示 API Key 明文" id="reveal-api-key" title="显示 API Key 明文" type="button">◉</button></span>
+              </div>
+              <div class="form-field">
+                <span><label for="provider-base-url">公共请求地址</label><label class="switch">完整 URL<input aria-label="完整 URL" id="full-url-toggle" type="checkbox" /><span aria-hidden="true"></span></label></span>
+                <input id="provider-base-url" value="https://api.example.com" />
+              </div>
+            </div>
+
+            <div class="protocol-grid">
+              <article class="protocol-card is-openai">
+                <header class="protocol-card__head">
+                  <div class="protocol-card__identity"><i class="protocol-mark">O</i><div><strong>OpenAI Compatible</strong><small>Responses / Chat Completions</small></div></div>
+                  <label class="switch" title="关闭 OpenAI Compatible 协议"><input checked aria-label="启用 OpenAI Compatible 协议" type="checkbox" /><span aria-hidden="true"></span></label>
+                </header>
+                <label class="form-field"><span>API 地址 <small>可选</small></span><input aria-label="OpenAI API 地址（可选）" placeholder="留空则继承公共请求地址" /></label>
+                <p class="protocol-card__hint">当前生效地址：继承公共请求地址</p>
+                <div class="protocol-card__row">
+                  <label class="form-field"><span>连接验证模型</span><select><option>gpt-5.6-sol</option></select></label>
+                  <label class="form-field"><span>优先级</span><input type="number" value="1" /></label>
+                </div>
+                <div class="protocol-state"><i></i>连接已验证</div>
+              </article>
+
+              <article class="protocol-card is-anthropic">
+                <header class="protocol-card__head">
+                  <div class="protocol-card__identity"><i class="protocol-mark">A</i><div><strong>Anthropic Compatible</strong><small>Messages API</small></div></div>
+                  <label class="switch" title="开启并校验 Anthropic Compatible 协议"><input aria-label="启用 Anthropic Compatible 协议" type="checkbox" /><span aria-hidden="true"></span></label>
+                </header>
+                <label class="form-field"><span>API 地址 <small>可选</small></span><input aria-label="Anthropic API 地址（可选）" placeholder="留空则继承公共请求地址" /></label>
+                <p class="protocol-card__hint">当前生效地址：继承公共请求地址</p>
+                <div class="protocol-card__row">
+                  <label class="form-field"><span>连接验证模型</span><select><option>claude-sonnet-4-5</option></select></label>
+                  <label class="form-field"><span>优先级</span><input type="number" value="2" /></label>
+                </div>
+                <div class="protocol-state is-muted"><i></i>协议已关闭</div>
+              </article>
+            </div>
+
+            <section aria-labelledby="balance-heading" class="balance-sheet">
+              <header class="balance-head">
+                <div>
+                  <div class="balance-head__title-row"><h2 id="balance-heading">余额查询</h2><span class="balance-status" id="balance-config-status">未启用</span></div>
+                  <p>使用当前供应商凭据查询，API Key 不写入余额配置</p>
+                </div>
+                <div class="balance-head__controls">
+                  <label class="switch">启用余额查询<input aria-label="启用余额查询" id="balance-enabled" type="checkbox" /><span aria-hidden="true"></span></label>
+                </div>
+              </header>
+
+              <div class="request-section">
+                <div class="section-head"><div><h2>请求配置</h2><p>请求复用 LocalGate 出站网络层并遵循 macOS 系统代理</p></div><button class="button-secondary" type="button">添加请求头</button></div>
+                <div class="request-url-grid">
+                  <label class="form-field request-address-field"><span>余额查询地址</span><input id="balance-request-url" value="{{baseUrl}}/user/balance" /></label>
+                  <label class="form-field"><span>请求方法</span><select id="request-method"><option>GET</option><option>POST</option></select></label>
+                  <label class="form-field timeout-field"><span>超时（秒）</span><input min="1" max="60" type="number" value="10" /></label>
+                  <label class="form-field interval-field"><span>查询间隔（分钟）</span><input min="1" max="1440" type="number" value="30" /></label>
+                </div>
+                <div class="header-line">
+                  <label class="form-field"><span>请求头名称</span><input value="Authorization" /></label>
+                  <label class="form-field"><span>请求头值</span><input value="Bearer {{apiKey}}" /></label>
+                  <button aria-label="删除请求头" class="icon-button" title="删除请求头" type="button">×</button>
+                </div>
+                <label class="form-field" hidden id="request-body"><span>请求体模板 <small>仅 POST</small></span><textarea>{
+  "account": "default"
+}</textarea></label>
+              </div>
+
+              <div class="request-section">
+                <div class="section-head"><div><h2>提取脚本</h2><p>脚本只接收 response，不具备网络和系统权限</p></div><button class="button-secondary" type="button">恢复默认</button></div>
+                <div aria-label="余额提取脚本" class="code-editor">
+                  <div class="code-gutter">1<br />2<br />3<br />4<br />5<br />6<br />7</div>
+                  <div class="code-body"><span class="code-keyword">function</span> extract(response) {
+  <span class="code-keyword">return</span> {
+    <span class="code-property">isValid</span>: response.status &gt;= 200 &amp;&amp; response.status &lt; 300,
+    <span class="code-property">remaining</span>: response.body.balance,
+    <span class="code-property">unit</span>: response.body.currency ?? <span class="code-string">"USD"</span>
+  };
+}</div>
+                </div>
+                <div aria-live="polite" class="script-result is-idle" id="test-result"><span>尚未验证 · 开启余额查询后自动执行</span><strong>--</strong></div>
+              </div>
+            </section>
+          </section>
+        </section>
+
+        <section class="prototype-view is-active" id="list-view">
+          <header class="page-head"><div><h1>供应商</h1><p>管理凭证、协议端点与余额状态</p></div><div class="page-head__actions"><button aria-label="搜索供应商" class="icon-button" title="搜索供应商" type="button">⌕</button><button class="button-primary" type="button">添加供应商</button></div></header>
+          <section aria-label="供应商列表" class="provider-stage">
+            <div class="provider-stage__intro"><div><h2>已连接的服务</h2><p>所有请求将根据协议与优先级自动路由</p></div><span class="provider-stage__count">01 / ONLINE</span></div>
+            <article class="provider-object">
+              <div class="provider-object__identity"><div aria-label="未获取到官网图标" class="provider-logo" title="未获取到官网图标">◎</div><div><strong>My Provider</strong><span>已启用</span></div></div>
+              <div class="provider-object__protocols"><span class="provider-object__protocol"><i class="protocol-mark" style="background: var(--lg-color-protocol-openai)">O</i>OpenAI</span></div>
+              <div class="provider-object__balance" id="balance-cell"><div><strong id="balance-amount">--</strong><span id="balance-label">未配置余额查询</span></div><button aria-label="查询 My Provider 余额" class="icon-button" id="balance-refresh" title="查询余额" type="button">↻</button></div>
+              <button aria-label="编辑 My Provider" class="icon-button provider-object__actions" data-view-target="editor-view" title="编辑供应商" type="button">···</button>
+            </article>
+          </section>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const viewButtons = Array.from(document.querySelectorAll("[data-view-target]"));
+    const views = Array.from(document.querySelectorAll(".prototype-view"));
+
+    function showView(targetId) {
+      views.forEach((view) => view.classList.toggle("is-active", view.id === targetId));
+      document.querySelector(".prototype-viewport").scrollTop = 0;
+      window.location.hash = targetId === "editor-view" ? "editor" : "list";
+    }
+
+    viewButtons.forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewTarget)));
+
+    const balanceStates = {
+      unconfigured: ["--", "未配置余额查询"],
+      disabled: ["--", "未启用余额查询"],
+      pending: ["--", "尚未查询"],
+      querying: ["--", "正在查询"],
+      success: ["USD 86.40", "已更新"],
+      failed: ["--", "查询失败"],
+    };
+    const balanceCell = document.querySelector("#balance-cell");
+    const balanceAmount = document.querySelector("#balance-amount");
+    const balanceLabel = document.querySelector("#balance-label");
+    const balanceRefresh = document.querySelector("#balance-refresh");
+    const balanceEnabled = document.querySelector("#balance-enabled");
+    const balanceConfigStatus = document.querySelector("#balance-config-status");
+    const draftState = document.querySelector("#draft-state");
+    const testResult = document.querySelector("#test-result");
+    const balanceRequestUrl = document.querySelector("#balance-request-url");
+    const requestMethod = document.querySelector("#request-method");
+    const requestBody = document.querySelector("#request-body");
+    const apiKey = document.querySelector("#api-key");
+    const revealApiKey = document.querySelector("#reveal-api-key");
+    let balanceValidationVersion = 0;
+    let balanceActivationFailed = false;
+
+    function showBalanceState(state) {
+      const [amount, label] = balanceStates[state];
+      balanceAmount.textContent = amount;
+      balanceLabel.textContent = label;
+      balanceCell.className = `provider-object__balance is-${state}`;
+      balanceRefresh.disabled = state === "unconfigured" || state === "disabled" || state === "querying";
+    }
+
+    balanceEnabled.addEventListener("change", () => {
+      draftState.textContent = "草稿 · 未保存";
+      if (!balanceEnabled.checked) {
+        balanceValidationVersion += 1;
+        balanceActivationFailed = false;
+        balanceConfigStatus.textContent = "未启用 · 未保存";
+        balanceConfigStatus.className = "balance-status";
+        testResult.className = "script-result is-idle";
+        testResult.innerHTML = "<span>配置已保留 · 后台查询已停止</span><strong>--</strong>";
+        showBalanceState("disabled");
+        return;
+      }
+
+      const currentVersion = ++balanceValidationVersion;
+      balanceActivationFailed = false;
+      balanceEnabled.checked = false;
+      balanceEnabled.disabled = true;
+      balanceConfigStatus.textContent = "正在验证";
+      balanceConfigStatus.className = "balance-status is-validating";
+      testResult.className = "script-result is-idle";
+      testResult.innerHTML = "<span>正在使用当前草稿查询余额</span><strong>--</strong>";
+      showBalanceState("querying");
+
+      window.setTimeout(() => {
+        if (currentVersion !== balanceValidationVersion) return;
+        const validationFailed = !balanceRequestUrl.value.trim() || /invalid|fail/i.test(balanceRequestUrl.value);
+        balanceEnabled.disabled = false;
+        if (validationFailed) {
+          balanceActivationFailed = true;
+          balanceConfigStatus.textContent = "验证失败";
+          balanceConfigStatus.className = "balance-status";
+          testResult.className = "script-result is-failed";
+          testResult.innerHTML = "<span>自动验证失败 · 请检查请求地址或提取脚本 · 配置仍可保存</span><strong>--</strong>";
+          showBalanceState("failed");
+          return;
+        }
+        balanceEnabled.checked = true;
+        balanceActivationFailed = false;
+        balanceConfigStatus.textContent = "已启用 · 未保存";
+        balanceConfigStatus.className = "balance-status is-enabled";
+        testResult.className = "script-result";
+        testResult.innerHTML = "<span>验证成功 · HTTP 200 · 186 ms</span><strong>USD 86.40</strong>";
+        showBalanceState("success");
+      }, 480);
+    });
+
+    function invalidateBalanceActivation() {
+      if (!balanceEnabled.checked && !balanceEnabled.disabled) return;
+      balanceValidationVersion += 1;
+      balanceActivationFailed = false;
+      balanceEnabled.checked = false;
+      balanceEnabled.disabled = false;
+      balanceConfigStatus.textContent = "待重新验证";
+      balanceConfigStatus.className = "balance-status";
+      testResult.className = "script-result is-idle";
+      testResult.innerHTML = "<span>配置已修改 · 重新开启后自动验证</span><strong>--</strong>";
+      draftState.textContent = "草稿 · 未保存";
+      showBalanceState("disabled");
+    }
+
+    document.querySelectorAll("#api-key, #provider-base-url, .balance-sheet input:not(#balance-enabled), .balance-sheet select, .balance-sheet textarea")
+      .forEach((field) => field.addEventListener("input", invalidateBalanceActivation));
+
+    requestMethod.addEventListener("change", () => {
+      requestBody.hidden = requestMethod.value !== "POST";
+    });
+
+    revealApiKey.addEventListener("click", () => {
+      const reveal = apiKey.type === "password";
+      apiKey.type = reveal ? "text" : "password";
+      revealApiKey.setAttribute("aria-label", reveal ? "隐藏 API Key" : "显示 API Key 明文");
+      revealApiKey.title = reveal ? "隐藏 API Key" : "显示 API Key 明文";
+    });
+
+    balanceRefresh.addEventListener("click", () => {
+      if (balanceRefresh.disabled) return;
+      showBalanceState("querying");
+      window.setTimeout(() => showBalanceState("failed"), 480);
+    });
+
+    document.querySelector("#save-provider").addEventListener("click", () => {
+      showBalanceState(balanceEnabled.checked ? "success" : balanceActivationFailed ? "failed" : "disabled");
+      draftState.textContent = "已保存";
+      showView("list-view");
+    });
+
+    window.setPrototypeBalanceState = showBalanceState;
+    showBalanceState("unconfigured");
+    showView(window.location.hash === "#editor" ? "editor-view" : "list-view");
+  </script>
+</body>
+</html>

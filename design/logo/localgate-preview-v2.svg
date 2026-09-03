@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>LocalGate app logo preview V2</title>
+  <desc>Three quiet input routes converge, pass through a stable gateway, and leave as one primary route.</desc>
+  <rect width="1024" height="1024" rx="224" fill="#151510"/>
+
+  <g fill="none" stroke="#B9A2EE" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M176 328H280L432 480"/>
+    <path d="M176 512H432"/>
+    <path d="M176 696H280L432 544"/>
+  </g>
+
+  <circle cx="444" cy="512" r="42" fill="#D8ED69"/>
+  <path d="M444 512H848" fill="none" stroke="#D8ED69" stroke-width="60" stroke-linecap="round"/>
+
+  <g fill="#D8ED69">
+    <rect x="520" y="304" width="64" height="416" rx="32"/>
+    <rect x="664" y="304" width="64" height="416" rx="32"/>
+  </g>
+</svg>

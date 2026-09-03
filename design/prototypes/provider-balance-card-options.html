@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalGate 余额查询卡片方案</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      --ink: #111a3a;
+      --ink-700: #344064;
+      --ink-500: #606a86;
+      --ink-300: #aab0c2;
+      --canvas: #f1f0fa;
+      --surface: #f8f8fc;
+      --white: #fff;
+      --border: rgb(17 26 58 / 12%);
+      --divider: rgb(17 26 58 / 8%);
+      --lime: #ddf64c;
+      --lime-soft: #eafb8d;
+      --lavender: #a88ff0;
+      --lavender-soft: #ded5fa;
+      --coral: #ff7a61;
+      --coral-soft: #ffd0c5;
+      --blue: #6d7ef2;
+      --success: #16754a;
+      --success-soft: #d7f3e6;
+      --danger: #9f2d38;
+      --mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--canvas); color: var(--ink); }
+    body { min-width: 1000px; }
+    button, input { font: inherit; }
+
+    .app { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 1080px; }
+    .dock {
+      position: relative;
+      min-height: 100%;
+      overflow: hidden;
+      padding: 48px 18px 24px;
+      background: var(--ink);
+      color: white;
+    }
+    .dock::after {
+      position: absolute;
+      right: -98px;
+      bottom: 74px;
+      width: 214px;
+      height: 214px;
+      border: 42px solid rgb(221 246 76 / 13%);
+      border-radius: 50%;
+      content: "";
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 58px; font-size: 16px; font-weight: 700; }
+    .brand-mark {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--lime);
+      color: var(--ink);
+      font: 800 16px/1 var(--mono);
+    }
+    .nav { display: grid; gap: 8px; }
+    .nav-item { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 13px; border-radius: 12px; color: rgb(255 255 255 / 58%); font-size: 13px; }
+    .nav-item span:first-child { width: 20px; text-align: center; font-family: var(--mono); }
+    .nav-item.active { background: rgb(255 255 255 / 10%); color: white; }
+    .nav-item.active::before { position: absolute; left: 0; width: 4px; height: 24px; border-radius: 0 4px 4px 0; background: var(--lime); content: ""; }
+
+    main { min-width: 0; }
+    .drag-row { height: 32px; }
+    .page { padding: 0 28px 36px; }
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 74px; }
+    .page-head h1, .page-head p { margin: 0; }
+    .page-head h1 { font-size: 28px; line-height: 36px; letter-spacing: 0; }
+    .page-head p { margin-top: 3px; color: var(--ink-500); font-size: 12px; line-height: 18px; }
+    .actions { display: flex; align-items: center; gap: 10px; }
+    .draft { padding: 4px 10px; border-radius: 999px; background: #faedc9; color: #8c5a00; font-size: 11px; font-weight: 700; }
+    .button { height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: 12px; background: white; color: var(--ink); font-size: 13px; font-weight: 650; }
+    .button.primary { border-color: transparent; background: var(--lime); }
+
+    .provider-card, .balance-card { border: 1px solid var(--border); border-radius: 18px; background: var(--white); }
+    .provider-card { padding: 20px; }
+    .identity-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .field { min-width: 0; }
+    .field label { display: block; margin-bottom: 8px; color: var(--ink-700); font-size: 12px; font-weight: 600; }
+    .input {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      height: 40px;
+      padding: 0 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--white);
+      color: var(--ink);
+      font-size: 13px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .protocols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+    .protocol {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 70px;
+      overflow: hidden;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .protocol::after { position: absolute; top: -44px; right: -28px; width: 112px; height: 112px; border: 22px solid var(--tone); border-radius: 50%; content: ""; opacity: .45; }
+    .protocol.openai { --tone: var(--lavender); }
+    .protocol.anthropic { --tone: var(--coral); }
+    .protocol-id { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; }
+    .protocol-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--tone); color: white; font: 800 10px/1 var(--mono); }
+    .protocol-id strong, .protocol-id small { display: block; }
+    .protocol-id strong { font-size: 14px; line-height: 20px; }
+    .protocol-id small { margin-top: 2px; color: var(--ink-500); font-size: 10px; }
+    .mini-state { position: relative; z-index: 1; color: var(--ink-500); font-size: 11px; }
+
+    .balance-card { position: relative; margin-top: 24px; overflow: hidden; }
+    .balance-card__head { position: relative; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 22px 24px 20px; }
+    .balance-title { display: flex; align-items: center; gap: 12px; }
+    .balance-symbol { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--lime); color: var(--ink); font: 800 17px/1 var(--mono); }
+    .balance-symbol::after { position: absolute; right: -5px; bottom: -4px; width: 11px; height: 11px; border: 3px solid var(--white); border-radius: 50%; background: #35b978; content: ""; }
+    .balance-card h2, .balance-card p { margin: 0; }
+    .balance-card h2 { font-size: 18px; line-height: 28px; }
+    .balance-card__head p { margin-top: 2px; color: var(--ink-500); font-size: 11px; line-height: 16px; }
+    .toggle-label { display: flex; align-items: center; gap: 10px; height: 38px; color: var(--ink-700); font-size: 12px; font-weight: 700; }
+    .toggle { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--ink); }
+    .toggle::after { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--lime); content: ""; }
+
+    .balance-content { position: relative; z-index: 2; padding: 0 24px 24px; }
+    .variables { display: grid; grid-template-columns: 140px minmax(0, 1fr) 140px minmax(0, 1fr); align-items: center; gap: 10px 14px; padding: 15px 16px; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
+    .variable { color: #304da9; font: 600 12px/20px var(--mono); }
+    .variable-value { min-width: 0; overflow: hidden; color: var(--ink-500); font: 12px/20px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+    .variable-value.masked { display: flex; align-items: center; gap: 10px; }
+    .view-key { padding: 0; border: 0; background: transparent; color: var(--blue); font-size: 11px; font-weight: 700; }
+    .timing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+    .timing-grid .input { justify-content: space-between; font-family: var(--mono); }
+    .unit { color: var(--ink-300); font-family: inherit; font-size: 11px; }
+    .script-head { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; }
+    .script-head strong { font-size: 15px; line-height: 22px; }
+    .script-head span { margin-left: 8px; color: var(--ink-300); font: 10px/16px var(--mono); }
+    .reset { height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--ink-700); font-size: 11px; font-weight: 650; }
+    .editor { display: grid; grid-template-columns: 42px minmax(0, 1fr); min-height: 310px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: #f8f8fc; font: 12px/21px var(--mono); }
+    .line-numbers { padding: 14px 10px; border-right: 1px solid var(--divider); color: #8d96ad; text-align: right; white-space: pre; }
+    pre { margin: 0; padding: 14px 16px; overflow: hidden; color: var(--ink-700); white-space: pre; }
+    .kw { color: #8058c5; }
+    .prop { color: #c9424e; }
+    .str { color: #4f8b2a; }
+    .fn { color: #2f7c9a; }
+    .op { color: #5d7ce2; }
+    .comment { color: #8d96ad; }
+    .validation { display: flex; align-items: center; gap: 7px; min-height: 20px; margin-top: 10px; color: var(--success); font-size: 11px; }
+    .validation::before { width: 7px; height: 7px; border-radius: 50%; background: #35b978; content: ""; }
+
+    body[data-option="A"] .balance-card::after {
+      position: absolute;
+      z-index: 1;
+      top: -108px;
+      right: -82px;
+      width: 234px;
+      height: 234px;
+      border: 42px solid rgb(221 246 76 / 24%);
+      border-radius: 50%;
+      content: "";
+    }
+
+    body[data-option="C"] .balance-card { border-color: transparent; background: var(--ink); color: white; }
+    body[data-option="C"] .balance-card::before {
+      position: absolute;
+      top: -160px;
+      right: -96px;
+      width: 330px;
+      height: 330px;
+      border: 72px solid rgb(221 246 76 / 12%);
+      border-radius: 50%;
+      content: "";
+    }
+    body[data-option="C"] .balance-card::after {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 82px;
+      height: 1px;
+      background: rgb(255 255 255 / 9%);
+      content: "";
+    }
+    body[data-option="C"] .balance-symbol { background: var(--lime); }
+    body[data-option="C"] .balance-symbol::after { border-color: var(--ink); }
+    body[data-option="C"] .balance-card__head p,
+    body[data-option="C"] .toggle-label { color: rgb(255 255 255 / 58%); }
+    body[data-option="C"] .toggle { background: rgb(255 255 255 / 20%); }
+    body[data-option="C"] .variables { border-color: rgb(255 255 255 / 10%); }
+    body[data-option="C"] .variable { color: #50cbcd; }
+    body[data-option="C"] .variable-value { color: rgb(255 255 255 / 58%); }
+    body[data-option="C"] .view-key { color: var(--lime); }
+    body[data-option="C"] .field label { color: rgb(255 255 255 / 68%); }
+    body[data-option="C"] .timing-grid .input { border-color: rgb(255 255 255 / 12%); background: rgb(255 255 255 / 6%); color: white; }
+    body[data-option="C"] .unit { color: rgb(255 255 255 / 38%); }
+    body[data-option="C"] .script-head span { color: rgb(255 255 255 / 36%); }
+    body[data-option="C"] .reset { border-color: rgb(255 255 255 / 16%); color: rgb(255 255 255 / 72%); }
+    body[data-option="C"] .editor { border-color: rgb(255 255 255 / 12%); background: #171f3d; }
+    body[data-option="C"] .line-numbers { border-color: rgb(255 255 255 / 9%); background: #141c38; color: #727d9d; }
+    body[data-option="C"] pre { color: #bdc4d8; }
+    body[data-option="C"] .kw { color: #d38be9; }
+    body[data-option="C"] .prop { color: #ff7b85; }
+    body[data-option="C"] .str { color: #a6d47a; }
+    body[data-option="C"] .fn { color: #58cbd4; }
+    body[data-option="C"] .op { color: #f3ce63; }
+    body[data-option="C"] .comment { color: #727d9d; }
+    body[data-option="C"] .validation { color: #79d7aa; }
+
+    .option-chip { position: fixed; z-index: 20; right: 20px; bottom: 18px; padding: 8px 11px; border-radius: 999px; background: var(--ink); color: white; font: 700 11px/1 var(--mono); box-shadow: 0 10px 28px rgb(17 26 58 / 18%); }
+
+    @media (max-width: 1099px) {
+      .app { grid-template-columns: 88px minmax(0, 1fr); }
+      .dock { padding-inline: 14px; }
+      .brand strong, .nav-item span:last-child { display: none; }
+      .brand { justify-content: center; }
+      .nav-item { justify-content: center; padding: 0; }
+      .identity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .variables { grid-template-columns: 124px minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body data-option="A">
+  <div class="app">
+    <aside class="dock">
+      <div class="brand"><span class="brand-mark">LG</span><strong>LocalGate</strong></div>
+      <nav class="nav" aria-label="主导航">
+        <div class="nav-item"><span>◎</span><span>运行总览</span></div>
+        <div class="nav-item active"><span>◇</span><span>供应商</span></div>
+        <div class="nav-item"><span>⇄</span><span>路由策略</span></div>
+        <div class="nav-item"><span>≡</span><span>请求记录</span></div>
+        <div class="nav-item"><span>⌁</span><span>用量</span></div>
+      </nav>
+    </aside>
+
+    <main>
+      <div class="drag-row"></div>
+      <div class="page">
+        <header class="page-head">
+          <div><h1>编辑供应商</h1><p>API Key 仅保存在本机</p></div>
+          <div class="actions"><span class="draft">草稿 · 未保存</span><button class="button">取消</button><button class="button primary">保存修改</button></div>
+        </header>
+
+        <section class="provider-card" aria-label="供应商基础配置">
+          <div class="identity-grid">
+            <div class="field"><label>供应商名称</label><div class="input">Input API</div></div>
+            <div class="field"><label>官网地址</label><div class="input">https://input.im</div></div>
+            <div class="field"><label>API Key</label><div class="input">sk-••••••••••••</div></div>
+            <div class="field"><label>公共请求地址</label><div class="input">https://ai.input.im</div></div>
+          </div>
+          <div class="protocols">
+            <div class="protocol openai"><div class="protocol-id"><span class="protocol-mark">O</span><span><strong>OpenAI</strong><small>继承公共请求地址</small></span></div><span class="mini-state">连接已验证</span></div>
+            <div class="protocol anthropic"><div class="protocol-id"><span class="protocol-mark">A</span><span><strong>Anthropic</strong><small>协议未启用</small></span></div><span class="mini-state">待配置</span></div>
+          </div>
+        </section>
+
+        <section class="balance-card" aria-label="余额查询配置">
+          <header class="balance-card__head">
+            <div class="balance-title"><span class="balance-symbol">¥</span><div><h2>余额查询</h2><p>配置余额请求与响应提取逻辑</p></div></div>
+            <div class="toggle-label"><span>启用余额查询</span><span class="toggle" aria-hidden="true"></span></div>
+          </header>
+
+          <div class="balance-content">
+            <div class="variables">
+              <span class="variable">{{baseUrl}}</span><span class="variable-value">https://ai.input.im</span>
+              <span class="variable">{{apiKey}}</span><span class="variable-value masked">•••••••••••• <button class="view-key">查看</button></span>
+            </div>
+
+            <div class="timing-grid">
+              <div class="field"><label>超时时间</label><div class="input"><span>10</span><span class="unit">秒</span></div></div>
+              <div class="field"><label>自动查询间隔</label><div class="input"><span>30</span><span class="unit">分钟</span></div></div>
+            </div>
+
+            <div class="script-head"><div><strong>查询脚本</strong><span>JavaScript</span></div><button class="reset">恢复默认</button></div>
+            <div class="editor" aria-label="查询脚本示意">
+              <div class="line-numbers">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15</div>
+              <pre><span class="comment">// 请求配置与余额提取逻辑</span>
+({
+  <span class="prop">request</span>: {
+    <span class="prop">url</span>: <span class="str">"{{baseUrl}}/v1/usage"</span>,
+    <span class="prop">method</span>: <span class="str">"GET"</span>,
+    <span class="prop">headers</span>: { <span class="prop">Authorization</span>: <span class="str">"Bearer {{apiKey}}"</span> }
+  },
+  <span class="fn">extractor</span>(response) {
+    <span class="kw">const</span> remaining <span class="op">=</span> response.remaining <span class="op">??</span> response.balance;
+    <span class="kw">return</span> {
+      <span class="prop">isValid</span>: response.is_active <span class="op">??</span> <span class="kw">true</span>,
+      remaining, <span class="prop">unit</span>: response.unit <span class="op">??</span> <span class="str">"USD"</span>
+    };
+  }
+})</pre>
+            </div>
+            <div class="validation">上次验证成功 · 余额 18.42 USD</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="option-chip">方案 A</div>
+  <script>
+    const option = new URLSearchParams(location.search).get("option") === "C" ? "C" : "A";
+    document.body.dataset.option = option;
+    document.querySelector(".option-chip").textContent = `方案 ${option}`;
+    document.title = `LocalGate 余额查询卡片方案 ${option}`;
+  </script>
+</body>
+</html>
