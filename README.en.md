@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/design/assets/localgate-logo.svg" width="72" alt="LocalGate logo" />
+<img src="assets/logo/localgate-logo.svg" width="72" alt="LocalGate logo" />
 
 <h1>LocalGate</h1>
 
@@ -9,7 +9,7 @@
 <p>
   <a href="README.md">简体中文</a>
   · <a href="#install">Download</a>
-  · <a href="ARCHITECTURE.md">Architecture</a>
+  · <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
 <img src="assets/readme/overview.png" width="960" alt="LocalGate runtime overview" />
@@ -213,7 +213,7 @@ npm run rust:fmt        # Rust format check
 npm run rust:test       # Rust tests
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and request-flow details.
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and request-flow details.
 
 ## Project structure
 
@@ -247,11 +247,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and request-flow de
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request. Keep changes focused, update tests when needed, and preserve Chinese UI copy.
+Read [CONTRIBUTING.md](docs/CONTRIBUTING.md) before opening an issue or pull request. Keep changes focused, update tests when needed, and preserve Chinese UI copy.
 
 ## Security
 
-Report vulnerabilities through [SECURITY.md](SECURITY.md). Do not publish sensitive details in public issues.
+Report vulnerabilities through [SECURITY.md](docs/SECURITY.md). Do not publish sensitive details in public issues.
 
 ## License
 

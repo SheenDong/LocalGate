@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/design/assets/localgate-logo.svg" width="72" alt="LocalGate Logo" />
+<img src="assets/logo/localgate-logo.svg" width="72" alt="LocalGate Logo" />
 
 <h1>LocalGate</h1>
 
@@ -9,7 +9,7 @@
 <p>
   <a href="README.en.md">English</a>
   · <a href="#安装">下载安装包</a>
-  · <a href="ARCHITECTURE.md">架构说明</a>
+  · <a href="docs/ARCHITECTURE.md">架构说明</a>
 </p>
 
 <img src="assets/readme/overview.png" width="960" alt="LocalGate 运行总览界面" />
@@ -222,7 +222,7 @@ npm run rust:fmt        # Rust 格式检查
 npm run rust:test       # Rust 测试
 ```
 
-系统架构与模块边界见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+系统架构与模块边界见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 目录结构
 
@@ -256,11 +256,11 @@ npm run rust:test       # Rust 测试
 
 ## 贡献
 
-提交 Issue 或 Pull Request 前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。请保持变更聚焦、按需更新测试，并保留简体中文界面文案。
+提交 Issue 或 Pull Request 前，请先阅读 [CONTRIBUTING.md](docs/CONTRIBUTING.md)。请保持变更聚焦、按需更新测试，并保留简体中文界面文案。
 
 ## 安全
 
-请通过 [SECURITY.md](SECURITY.md) 报告安全问题，不要在公开 Issue 中发布敏感细节。
+请通过 [SECURITY.md](docs/SECURITY.md) 报告安全问题，不要在公开 Issue 中发布敏感细节。
 
 ## 许可证
 

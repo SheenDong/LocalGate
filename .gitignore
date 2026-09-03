@@ -23,6 +23,10 @@ test-results/
 screenshots/
 
 # 内部文档与本地工作记录
-/docs/
+/docs/*
+!/docs/ARCHITECTURE.md
+!/docs/CHANGELOG.md
+!/docs/CONTRIBUTING.md
+!/docs/SECURITY.md
 /AGENTS.md
 /AGENT.md
