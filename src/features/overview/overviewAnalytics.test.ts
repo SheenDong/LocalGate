@@ -11,49 +11,85 @@ import {
 } from "./overviewAnalytics";
 
 const now = new Date("2026-08-23T12:00:00+08:00");
-function epoch(iso: string) { return String(Date.parse(iso) / 1000); }
+
+function localDate(dayOffset: number, hour = 0, minute = 0) {
+  const date = new Date(now);
+  date.setDate(date.getDate() + dayOffset);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+}
+
+function epoch(date: Date) {
+  return String(date.getTime() / 1000);
+}
+
 function request(overrides: Partial<RequestEventSummary> = {}): RequestEventSummary {
   return {
-    requestId: "request-1", startedAt: epoch("2026-08-23T09:00:00+08:00"), client: "Codex",
-    protocol: "openai", requestPath: "/v1/responses", streaming: true, retryCount: 0,
-    failoverChain: [], bytes: 0, ...overrides,
+    requestId: "request-1",
+    startedAt: epoch(localDate(0, 9)),
+    client: "Codex",
+    protocol: "openai",
+    requestPath: "/v1/responses",
+    streaming: true,
+    retryCount: 0,
+    failoverChain: [],
+    bytes: 0,
+    ...overrides,
   };
 }
-function requestAt(iso: string, totalTokens: number): RequestEventSummary {
-  return request({ startedAt: epoch(iso), totalTokens });
+
+function requestAt(date: Date, totalTokens: number): RequestEventSummary {
+  return request({ startedAt: epoch(date), totalTokens });
+}
+
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 describe("overview analytics", () => {
   it("总 Token 缺失时只由输入与输出推导", () => {
     expect(tokenValues(request({ inputTokens: 12, outputTokens: 5, cacheReadTokens: 9 }))).toEqual({
-      input: 12, output: 5, cacheRead: 9, total: 17,
+      input: 12,
+      output: 5,
+      cacheRead: 9,
+      total: 17,
     });
   });
 
   it("没有任何 Token 字段的请求不进入已观测覆盖数", () => {
     expect(summarizeTokens([request({}), request({ totalTokens: 20 })])).toMatchObject({
-      total: 20, observedRequests: 1, totalRequests: 2,
+      total: 20,
+      observedRequests: 1,
+      totalRequests: 2,
     });
   });
 
   it("今日范围按本地自然日而不是最近二十四小时", () => {
+    const included = localDate(0, 0, 1);
+    const excluded = localDate(-1, 23, 59);
     const result = eventsInRange([
-      request({ startedAt: epoch("2026-08-23T00:01:00+08:00") }),
-      request({ startedAt: epoch("2026-08-22T23:59:00+08:00") }),
+      request({ startedAt: epoch(included) }),
+      request({ startedAt: epoch(excluded) }),
     ], "today", now);
     expect(result).toHaveLength(1);
   });
 
   it("今日趋势固定生成二十四个小时桶", () => {
-    const result = buildTokenTrend([requestAt("2026-08-23T09:15:00+08:00", 40)], "today", now);
+    const eventDate = localDate(0, 9, 15);
+    const eventHour = eventDate.getHours();
+    const result = buildTokenTrend([requestAt(eventDate, 40)], "today", now);
     expect(result).toHaveLength(24);
-    expect(result[9]).toMatchObject({ label: "09:00", total: 40, totalRequests: 1 });
+    expect(result[eventHour]).toMatchObject({
+      label: `${String(eventHour).padStart(2, "0")}:00`,
+      total: 40,
+      totalRequests: 1,
+    });
   });
 
   it("七天趋势按本地自然日生成七个桶", () => {
     const result = buildTokenTrend([], "7d", now);
     expect(result).toHaveLength(7);
-    expect(result.at(-1)?.dateKey).toBe("2026-08-23");
+    expect(result.at(-1)?.dateKey).toBe(dateKey(localDate(0)));
   });
 
   it("按供应商和模型聚合，并保留未标记项", () => {
@@ -74,7 +110,10 @@ describe("overview analytics", () => {
       request({ providerName: "供应商 A", protocol: "openai", totalTokens: 30 }),
       request({ providerName: "供应商 A", protocol: "openai", totalTokens: 10 }),
     ], "provider");
-    expect(providerRanking[0]).toMatchObject({ label: "供应商 A", detail: "OpenAI Compatible" });
+    expect(providerRanking[0]).toMatchObject({
+      label: "供应商 A",
+      detail: "OpenAI Compatible",
+    });
 
     const modelRanking = buildTokenDistribution([
       request({ providerName: "供应商 A", model: "model-x", totalTokens: 30 }),
@@ -84,12 +123,19 @@ describe("overview analytics", () => {
 
   it("生成日历热力和强度等级", () => {
     const cells = buildDailyHeatmap([
-      requestAt("2026-08-22T10:00:00+08:00", 100),
-      requestAt("2026-08-23T10:00:00+08:00", 400),
+      requestAt(localDate(-1, 10), 100),
+      requestAt(localDate(0, 10), 400),
     ], "7d", "total", now);
     expect(cells).toHaveLength(7);
-    expect(cells.at(-1)).toMatchObject({ dateKey: "2026-08-23", value: 400, level: 4 });
-    expect(cells.at(-2)).toMatchObject({ dateKey: "2026-08-22", value: 100 });
+    expect(cells.at(-1)).toMatchObject({
+      dateKey: dateKey(localDate(0)),
+      value: 400,
+      level: 4,
+    });
+    expect(cells.at(-2)).toMatchObject({
+      dateKey: dateKey(localDate(-1)),
+      value: 100,
+    });
   });
 
   it("统计失败和 TTFT 分位数", () => {
@@ -99,7 +145,12 @@ describe("overview analytics", () => {
       request({ failureReason: "timeout" }),
       request({ statusCode: 200 }),
     ], "today", now);
-    expect(quality).toMatchObject({ requestCount: 4, successCount: 2, failureCount: 2, ttftObservedCount: 2 });
+    expect(quality).toMatchObject({
+      requestCount: 4,
+      successCount: 2,
+      failureCount: 2,
+      ttftObservedCount: 2,
+    });
     expect(quality.ttftP50).toBe(250);
     expect(quality.ttftP95).toBe(385);
   });
