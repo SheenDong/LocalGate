@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { ChevronDown, Monitor, SquareTerminal } from "lucide-react";
-import codexLogo from "../../../docs/design/assets/codex.png";
-import claudeLogo from "../../../docs/design/assets/claude.png";
-import opencodeLogo from "../../../docs/design/assets/opencode.png";
+import codexLogo from "../../assets/clients/codex.png";
+import claudeLogo from "../../assets/clients/claude.png";
+import opencodeLogo from "../../assets/clients/opencode.png";
 import type { ClientModelCandidate, ClientModelMapping, ClientView } from "../../lib/contracts";
 import { selectedClientModels } from "./clientAccessPresentation";
 
