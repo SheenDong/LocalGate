@@ -36,7 +36,7 @@ jobs:
       - name: 生成校验和
         run: |
           cd src-tauri/target/release/bundle/dmg
-          shasum -a 256 *.dmg > ../../../../SHA256SUMS
+          shasum -a 256 *.dmg > "$GITHUB_WORKSPACE/SHA256SUMS"
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2
