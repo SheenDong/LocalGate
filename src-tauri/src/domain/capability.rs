@@ -7,6 +7,8 @@ pub enum ApiCapability {
     OpenAiResponses,
     #[serde(rename = "openai_chat_completions")]
     OpenAiChatCompletions,
+    #[serde(rename = "openai_image_generation")]
+    OpenAiImageGeneration,
     #[serde(rename = "anthropic_messages")]
     AnthropicMessages,
 }
@@ -34,7 +36,9 @@ pub enum ModelSource {
 impl ApiCapability {
     pub fn protocol(self) -> Protocol {
         match self {
-            Self::OpenAiResponses | Self::OpenAiChatCompletions => Protocol::OpenAi,
+            Self::OpenAiResponses | Self::OpenAiChatCompletions | Self::OpenAiImageGeneration => {
+                Protocol::OpenAi
+            }
             Self::AnthropicMessages => Protocol::Anthropic,
         }
     }
@@ -56,6 +60,7 @@ impl ApiCapability {
         match (protocol, path.trim_end_matches('/')) {
             (Protocol::OpenAi, "/v1/responses") => Some(Self::OpenAiResponses),
             (Protocol::OpenAi, "/v1/chat/completions") => Some(Self::OpenAiChatCompletions),
+            (Protocol::OpenAi, "/v1/images/generations") => Some(Self::OpenAiImageGeneration),
             (Protocol::Anthropic, "/v1/messages") => Some(Self::AnthropicMessages),
             _ => None,
         }
@@ -65,6 +70,7 @@ impl ApiCapability {
         match self {
             Self::OpenAiResponses => &["responses"],
             Self::OpenAiChatCompletions => &["chat", "completions"],
+            Self::OpenAiImageGeneration => &["v1", "images", "generations"],
             Self::AnthropicMessages => &["v1", "messages"],
         }
     }

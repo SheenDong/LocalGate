@@ -260,11 +260,16 @@ impl RouterRuntime {
         lifecycle: RequestLifecycleHub,
         outbound: OutboundHttpClient,
     ) -> Result<Self, std::io::Error> {
-        Ok(
-            Self::start_observed(store, credentials, request_store, lifecycle, outbound)
-                .await?
-                .runtime,
+        Ok(Self::start_observed(
+            store,
+            credentials,
+            request_store,
+            lifecycle,
+            outbound,
+            std::path::PathBuf::new(),
         )
+        .await?
+        .runtime)
     }
 
     pub async fn start_observed(
@@ -273,6 +278,7 @@ impl RouterRuntime {
         request_store: RequestStore,
         lifecycle: RequestLifecycleHub,
         outbound: OutboundHttpClient,
+        image_root: std::path::PathBuf,
     ) -> Result<StartedRouterRuntime, std::io::Error> {
         let (exit_sender, exits) = mpsc::channel();
         let openai_endpoints = endpoints_for(store, Protocol::OpenAi, credentials);
@@ -280,6 +286,7 @@ impl RouterRuntime {
         let openai = RouterService::start_with_exit_reporter(
             RouterConfig {
                 listen_addr: SocketAddr::from(([127, 0, 0, 1], 8317)),
+                image_root: image_root.clone(),
                 endpoints: openai_endpoints,
                 protocol: "openai".into(),
                 request_store: request_store.clone(),
@@ -292,6 +299,7 @@ impl RouterRuntime {
         let anthropic = match RouterService::start_with_exit_reporter(
             RouterConfig {
                 listen_addr: SocketAddr::from(([127, 0, 0, 1], 8318)),
+                image_root: image_root.clone(),
                 endpoints: anthropic_endpoints,
                 protocol: "anthropic".into(),
                 request_store,

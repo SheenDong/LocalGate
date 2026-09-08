@@ -6,10 +6,10 @@ import { commands } from "../../lib/commands";
 import type { ClientModelCandidate, ClientModelMapping, ClientView, SaveClientModelsResult } from "../../lib/contracts";
 
 const roles = [
-  { id: "sonnet", name: "Sonnet", detail: "Claude 的默认主力角色" },
-  { id: "fable", name: "Fable", detail: "低延迟场景与快速反馈" },
-  { id: "opus", name: "Opus", detail: "复杂推理与高能力场景" },
-  { id: "haiku", name: "Haiku", detail: "轻量任务与快速补全" },
+  { id: "sonnet", name: "Sonnet" },
+  { id: "fable", name: "Fable" },
+  { id: "opus", name: "Opus" },
+  { id: "haiku", name: "Haiku" },
 ] as const;
 
 export interface ClientMappingDrawerProps {
@@ -41,7 +41,7 @@ export function ClientMappingDrawer({ client, open, trigger, onClose, onSaved }:
   const dialogRef = useRef<HTMLElement>(null);
   const dirty = JSON.stringify([draft, draftDefaultRole]) !== JSON.stringify([persisted, persistedDefaultRole]);
   const availableModels = useMemo(
-    () => candidates.filter((candidate) => candidate.state === "ready" || draft.some((mapping) => mapping.modelId === candidate.exactModelId)),
+    () => candidates,
     [candidates, draft],
   );
   const mappedCount = draft.filter((mapping) => mapping.modelId).length;
@@ -172,7 +172,7 @@ export function ClientMappingDrawer({ client, open, trigger, onClose, onSaved }:
         role="dialog"
       >
         <header className="client-model-drawer__head">
-          <div><h2>{client.name} 模型映射</h2><p>把调用角色映射到已验证的实际模型 ID。</p></div>
+          <div><h2>{client.name} 模型映射</h2></div>
           <button aria-label="关闭" className="client-drawer-icon" onClick={requestClose} title="关闭" type="button"><X aria-hidden="true" size={18} /></button>
         </header>
         <div className="client-model-drawer__tools">
@@ -204,7 +204,6 @@ export function ClientMappingDrawer({ client, open, trigger, onClose, onSaved }:
               <article className={`client-mapping-row${isDefault ? " is-default" : ""}`} key={role.id}>
                 <div className="client-mapping-row-copy">
                   <strong>{role.name}</strong>
-                  <small>{role.detail}</small>
                 </div>
                 <div className="client-mapping-row-control">
                   <span className="client-mapping-select">
@@ -213,10 +212,6 @@ export function ClientMappingDrawer({ client, open, trigger, onClose, onSaved }:
                       <option value="">未映射</option>
                       {availableModels.map((model) => <option key={model.exactModelId} value={model.exactModelId}>{model.exactModelId}</option>)}
                     </select>
-                  </span>
-                  <span className={`client-mapping-state${value ? " is-mapped" : " is-unmapped"}`}>
-                    <i aria-hidden="true" />
-                    {value ? (isDefault ? "已映射 · 默认角色" : "已映射") : "未映射"}
                   </span>
                 </div>
               </article>

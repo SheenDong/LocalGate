@@ -80,6 +80,27 @@ const REQUEST_COLUMNS: &str = "request_id,started_at,client,protocol,request_pat
 const PAGE_SIZE: u32 = 10;
 const REQUEST_STORE_VERSION: u32 = 3;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRecord {
+    pub image_id: String,
+    pub request_id: String,
+    pub created_at: i64,
+    pub client: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: String,
+    pub prompt: String,
+    pub size: String,
+    pub quality: String,
+    pub output_format: String,
+    pub file_path: String,
+    pub mime_type: String,
+    pub bytes: i64,
+    pub status: String,
+    pub upstream_image_id: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct RequestStore {
     connection: Arc<Mutex<Connection>>,
@@ -123,6 +144,7 @@ impl RequestStore {
                 [],
             )?;
         }
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS image_records (image_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, created_at INTEGER NOT NULL, client TEXT NOT NULL, provider_id TEXT NOT NULL, provider_name TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL, size TEXT NOT NULL, quality TEXT NOT NULL, output_format TEXT NOT NULL, file_path TEXT NOT NULL, mime_type TEXT NOT NULL, bytes INTEGER NOT NULL, status TEXT NOT NULL, upstream_image_id TEXT); CREATE INDEX IF NOT EXISTS idx_image_records_created_at ON image_records(created_at); CREATE INDEX IF NOT EXISTS idx_image_records_request_id ON image_records(request_id);")?;
         let version = conn.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?;
         if version < REQUEST_STORE_VERSION {
             let transaction = conn.unchecked_transaction()?;
@@ -182,6 +204,62 @@ impl RequestStore {
             page,
             page_size: PAGE_SIZE,
         })
+    }
+
+    pub fn insert_image_record(&self, record: &ImageRecord) -> rusqlite::Result<()> {
+        let conn = self.connection.lock().unwrap();
+        conn.execute("INSERT INTO image_records (image_id,request_id,created_at,client,provider_id,provider_name,model,prompt,size,quality,output_format,file_path,mime_type,bytes,status,upstream_image_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)", params![record.image_id,record.request_id,record.created_at,record.client,record.provider_id,record.provider_name,record.model,record.prompt,record.size,record.quality,record.output_format,record.file_path,record.mime_type,record.bytes,record.status,record.upstream_image_id])?;
+        Ok(())
+    }
+
+    pub fn list_image_records(&self) -> rusqlite::Result<Vec<ImageRecord>> {
+        let conn = self.connection.lock().unwrap();
+        let mut statement = conn.prepare("SELECT image_id,request_id,created_at,client,provider_id,provider_name,model,prompt,size,quality,output_format,file_path,mime_type,bytes,status,upstream_image_id FROM image_records ORDER BY created_at DESC, image_id DESC LIMIT 500")?;
+        let rows = statement.query_map([], image_record_from_row)?;
+        rows.collect()
+    }
+
+    pub fn image_record(&self, image_id: &str) -> rusqlite::Result<Option<ImageRecord>> {
+        let conn = self.connection.lock().unwrap();
+        let mut statement = conn.prepare("SELECT image_id,request_id,created_at,client,provider_id,provider_name,model,prompt,size,quality,output_format,file_path,mime_type,bytes,status,upstream_image_id FROM image_records WHERE image_id = ?1")?;
+        let mut rows = statement.query_map(params![image_id], image_record_from_row)?;
+        rows.next().transpose()
+    }
+
+    pub fn delete_image_record(&self, image_id: &str) -> rusqlite::Result<bool> {
+        let conn = self.connection.lock().unwrap();
+        let changed = conn.execute(
+            "DELETE FROM image_records WHERE image_id = ?1",
+            params![image_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn prune_image_records(
+        &self,
+        limit: usize,
+        max_age_seconds: i64,
+    ) -> rusqlite::Result<Vec<String>> {
+        let cutoff = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+            .as_secs() as i64
+            - max_age_seconds;
+        let conn = self.connection.lock().unwrap();
+        let mut removed = Vec::new();
+        {
+            let mut statement = conn.prepare("SELECT image_id FROM image_records WHERE created_at < ?1 UNION ALL SELECT image_id FROM image_records ORDER BY created_at ASC, image_id ASC LIMIT -1 OFFSET ?2")?;
+            let rows = statement
+                .query_map(params![cutoff, limit as i64], |row| row.get::<_, String>(0))?;
+            removed.extend(rows.collect::<Result<Vec<_>, _>>()?);
+        }
+        for image_id in removed.clone() {
+            conn.execute(
+                "DELETE FROM image_records WHERE image_id = ?1",
+                params![image_id],
+            )?;
+        }
+        Ok(removed)
     }
 
     pub fn filter_options(&self) -> rusqlite::Result<RequestFilterOptions> {
@@ -309,6 +387,27 @@ fn request_record_from_row(row: &Row<'_>) -> rusqlite::Result<RequestRecord> {
         failure_reason: row.get(22)?,
         bytes: row.get(23)?,
         ingress_latency_ms: row.get(24)?,
+    })
+}
+
+fn image_record_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRecord> {
+    Ok(ImageRecord {
+        image_id: row.get(0)?,
+        request_id: row.get(1)?,
+        created_at: row.get(2)?,
+        client: row.get(3)?,
+        provider_id: row.get(4)?,
+        provider_name: row.get(5)?,
+        model: row.get(6)?,
+        prompt: row.get(7)?,
+        size: row.get(8)?,
+        quality: row.get(9)?,
+        output_format: row.get(10)?,
+        file_path: row.get(11)?,
+        mime_type: row.get(12)?,
+        bytes: row.get(13)?,
+        status: row.get(14)?,
+        upstream_image_id: row.get(15)?,
     })
 }
 

@@ -18,7 +18,7 @@
 
 ## Highlights
 
-LocalGate lets one client access and use models from multiple providers. When one model has several providers, requests fail over automatically during upstream failures, and an Owner provider is preferred again after recovery.
+LocalGate lets one client access and use models from multiple providers. When one model has several providers, requests fail over automatically during upstream failures, and an Owner provider is preferred again after recovery. For Codex accounts without hosted image generation, LocalGate also provides a local MCP image service.
 
 ### One client, multiple providers
 
@@ -49,6 +49,16 @@ You can enable Owner for the first-priority provider in a candidate chain:
 - While Owner is healthy, requests prefer Owner;
 - If Owner becomes unhealthy, LocalGate falls back to later candidates;
 - After Owner recovers, routing switches back automatically.
+
+### Codex MCP image generation
+
+When Codex takes over through LocalGate, LocalGate injects a local `localgate_images` MCP service:
+
+- The tool is fixed as `generate_image`, and the model is fixed as `gpt-image-2`;
+- Providers reuse the existing OpenAI-compatible configuration; only the `OpenAI Image Generation` capability needs to be declared;
+- Image requests use provider priority, proxy policy, encrypted API-key storage, and candidate-chain failover;
+- Generated images are saved locally, and MCP returns a Markdown local path that Codex can display inline;
+- Provider API keys are not written into Codex configuration, and large base64 image payloads are not returned to model context.
 
 
 ## Why LocalGate?
@@ -99,7 +109,7 @@ The screenshots below are taken from the current application UI.
 
 - Configure multiple OpenAI-compatible or Anthropic-compatible providers;
 - Customize Base URL, full URL, API key, website logo, and system-proxy policy;
-- Validate connectivity, protocol capabilities, and model availability;
+- Validate provider addresses and API keys first; unavailable, rate-limited, or temporarily unreadable model catalogs do not block provider onboarding, and the validation model is optional;
 - Store provider configuration, request records, and model catalogs locally.
 
 ### Client takeover
@@ -111,7 +121,18 @@ LocalGate can generate takeover configuration for:
 - Claude CLI;
 - Claude Desktop.
 
-A takeover plan is produced before writing anything. The user must confirm it, original file checks are retained, and each client can map locally published models.
+A takeover plan is produced before writing anything. The user must confirm it, original file checks are retained, and each client can map locally published models. Publishing no longer requires a model to be currently available; pending or unavailable models can be published, while the UI continues to show provider counts and risk status.
+
+### Codex MCP image generation
+
+Added after `v0.1.0`:
+
+- Codex takeover automatically injects the `localgate_images` MCP;
+- Tool parameters support `prompt`, `size`, `quality`, and `output_format`;
+- Upstream requests use the OpenAI Images-compatible format;
+- Each request generates one image, saves it locally, and lets Codex render it from the local path;
+- Image metadata and request lifecycle records are stored in local SQLite for troubleshooting;
+- The first version does not support image editing, inpainting, reference images, or batch generation.
 
 ### Model routing
 
@@ -120,11 +141,14 @@ A takeover plan is produced before writing anything. The user must confirm it, o
 - Provider order defines the default routing priority;
 - The Owner switch applies to the first-priority provider;
 - Failed upstreams fall over to later candidates;
+- Retryable failures enter a 5-minute cooldown, then are probed again with a real request;
 - Recovered Owner providers switch back automatically.
 
 ### Observability
 
 - The overview shows request volume, model distribution, latency bands, first-response metrics, and token trends;
+- Gateway latency supports the last 1 hour, 6 hours, 12 hours, 1 day, 1 week, and 1 month; values are internally converted to minute precision;
+- “Ingress handling” measures only LocalGate’s local processing time, while “provider first response” measures the upstream first response separately;
 - Request records expose protocol, model, provider, status, latency, and request ID;
 - Router status is visible in the app sidebar and macOS menu bar tray.
 
@@ -239,8 +263,9 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and request-fl
 
 ## Privacy and data
 
-- Provider configuration, model catalogs, request records, and balance settings are stored locally;
+- Provider configuration, model catalogs, request records, image records, and balance settings are stored locally;
 - On macOS, API credentials use system Keychain-backed encryption;
+- MCP-generated images are stored in the local application data directory; deleting an image record also deletes its local file;
 - Router requests go only to user-configured provider addresses;
 - Balance queries access only explicitly configured endpoints or script targets;
 - LocalGate does not send API keys, request bodies, or telemetry to servers controlled by the authors.

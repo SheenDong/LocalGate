@@ -1,5 +1,6 @@
 use crate::domain::capability::ApiCapability;
 use crate::domain::provider::Protocol;
+use crate::images::{IMAGE_MODEL, ImageGenerationArgs, ImageService, mcp_tool_schema};
 use crate::network::client::OutboundHttpClient;
 use crate::request_lifecycle::{FailureStage, RequestLifecycleDraft, RequestLifecycleHub};
 use crate::request_metrics::{ResponseObservation, metadata};
@@ -8,12 +9,12 @@ use crate::router::health_registry::RouteHealthRegistry;
 use crate::router::snapshot::RoutingSnapshot;
 use crate::storage::request_store::{RequestStore, record_from_parts};
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, to_bytes},
     extract::State,
-    http::{Request, StatusCode, header::CONTENT_LENGTH},
+    http::{HeaderMap, HeaderValue, Request, StatusCode, header::CONTENT_LENGTH},
     response::{IntoResponse, Response},
-    routing::any,
+    routing::{any, post},
 };
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
@@ -26,6 +27,7 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 #[derive(Clone)]
 pub struct RouterConfig {
     pub listen_addr: SocketAddr,
+    pub image_root: std::path::PathBuf,
     pub endpoints: Vec<UpstreamEndpoint>,
     pub protocol: String,
     pub request_store: RequestStore,
@@ -45,6 +47,7 @@ struct ListenerState {
     // Last successful provider per model. When Owner is off, traffic stays
     // with the current healthy provider instead of drifting back to rank 1.
     affinity: Arc<Mutex<HashMap<String, String>>>,
+    image: ImageService,
 }
 
 pub struct RouterService {
@@ -78,16 +81,24 @@ impl RouterService {
         let affinity = Arc::new(Mutex::new(HashMap::new()));
         let protocol = config.protocol.clone();
         let state = ListenerState {
-            client: config.outbound,
+            client: config.outbound.clone(),
             endpoints: endpoints.clone(),
             protocol: config.protocol,
-            request_store: config.request_store,
-            lifecycle: config.lifecycle,
+            request_store: config.request_store.clone(),
+            lifecycle: config.lifecycle.clone(),
             snapshot: snapshot.clone(),
             health: health.clone(),
             affinity: affinity.clone(),
+            image: ImageService::new(
+                snapshot.clone(),
+                config.request_store.clone(),
+                config.lifecycle.clone(),
+                config.outbound.clone(),
+                config.image_root.clone(),
+            ),
         };
         let app = Router::new()
+            .route("/mcp", post(handle_mcp))
             .fallback(any(handle_request))
             .with_state(state);
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
@@ -144,10 +155,129 @@ impl RouterService {
     }
 }
 
+async fn handle_mcp(
+    State(state): State<ListenerState>,
+    headers: HeaderMap,
+    Json(payload): Json<serde_json::Value>,
+) -> Response {
+    if let Some(origin) = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        && !origin.is_empty()
+        && origin != "tauri://localhost"
+        && !origin.starts_with("http://localhost")
+        && !origin.starts_with("http://127.0.0.1")
+    {
+        return (StatusCode::FORBIDDEN, "拒绝非本机来源的 MCP 请求").into_response();
+    }
+
+    let method = payload
+        .get("method")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    if method.starts_with("notifications/") {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    let id = payload
+        .get("id")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let result = match method {
+        "initialize" => Ok(serde_json::json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": { "tools": { "listChanged": false } },
+            "serverInfo": { "name": "LocalGate Images", "version": env!("CARGO_PKG_VERSION") }
+        })),
+        "tools/list" => Ok(serde_json::json!({
+            "tools": [{
+                "name": "generate_image",
+                "title": "LocalGate 生图",
+                "description": "使用 LocalGate 配置的 gpt-image-2 供应商生成一张图片。",
+                "inputSchema": mcp_tool_schema()
+            }]
+        })),
+        "tools/call" => {
+            handle_mcp_tool_call(
+                state.image.clone(),
+                payload.get("params").cloned().unwrap_or_default(),
+            )
+            .await
+        }
+        _ => Err("未知的 MCP 方法"),
+    };
+    let mut response = match result {
+        Ok(result) => Json(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            .into_response(),
+        Err(message) => Json(serde_json::json!({
+            "jsonrpc": "2.0", "id": id,
+            "error": { "code": -32601, "message": message }
+        }))
+        .into_response(),
+    };
+    response.headers_mut().insert(
+        "mcp-session-id",
+        HeaderValue::from_static("localgate-images"),
+    );
+    response
+}
+
+async fn handle_mcp_tool_call(
+    image: ImageService,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, &'static str> {
+    if params.get("name").and_then(serde_json::Value::as_str) != Some("generate_image") {
+        return Ok(serde_json::json!({
+            "content": [{ "type": "text", "text": "未知的生图工具" }],
+            "isError": true
+        }));
+    }
+    let args: ImageGenerationArgs =
+        serde_json::from_value(params.get("arguments").cloned().unwrap_or_default())
+            .map_err(|_| "MCP 工具参数无效")?;
+    match image.generate(args).await {
+        Ok(image) => {
+            let text = format!(
+                "![Generated Image]({})\n\n图片已生成。ID: {}，模型: {}，供应商: {}，请求 ID: {}，文件大小: {} bytes",
+                image.file_path,
+                image.image_id,
+                image.model,
+                image.provider_name,
+                image.request_id,
+                image.bytes
+            );
+            let structured = serde_json::to_value(&image).unwrap_or_default();
+            Ok(serde_json::json!({
+                "content": [{ "type": "text", "text": text }],
+                "structuredContent": structured,
+                "isError": false
+            }))
+        }
+        Err(error) => {
+            let text = error.to_string();
+            let stage = error.stage.clone();
+            let message = error.message.clone();
+            let request_id = error.request_id.clone();
+            Ok(serde_json::json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": true,
+                "structuredContent": {
+                    "stage": stage,
+                    "message": message,
+                    "requestId": request_id,
+                    "model": IMAGE_MODEL
+                }
+            }))
+        }
+    }
+}
+
 async fn handle_request(
     State(state): State<ListenerState>,
     request: Request<Body>,
 ) -> Response<Body> {
+    if is_well_known_discovery_request(request.uri().path()) {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
     let started = Instant::now();
     let request_id = uuid::Uuid::new_v4().to_string();
     let (parts, body) = request.into_parts();
@@ -236,8 +366,7 @@ async fn handle_request(
             )
         })
     };
-    let first_selection = Arc::new(std::sync::Mutex::new(None::<Instant>));
-    let selection = first_selection.clone();
+    let forward_started = Instant::now();
     let last_selection = Arc::new(std::sync::Mutex::new(None::<(String, String)>));
     let selected_provider = last_selection.clone();
     let selection_lifecycle = state.lifecycle.clone();
@@ -248,11 +377,6 @@ async fn handle_request(
         &endpoints,
         forward,
         move |endpoint| {
-            let selected_at = Instant::now();
-            let first_selected_at = selection
-                .lock()
-                .map(|mut value| *value.get_or_insert(selected_at))
-                .unwrap_or(selected_at);
             let provider_id = provider_id_from_upstream(&endpoint.id);
             if let Ok(mut current) = selected_provider.lock() {
                 *current = Some((provider_id.clone(), endpoint.provider_name.clone()));
@@ -263,7 +387,7 @@ async fn handle_request(
                 selection_metadata.protocol.clone(),
                 provider_id,
                 selection_metadata.model.clone(),
-                first_selected_at.duration_since(started).as_millis() as u64,
+                forward_started.duration_since(started).as_millis() as u64,
             ));
         },
         &state.health,
@@ -298,13 +422,7 @@ async fn handle_request(
                     affinity.insert(model_id.to_string(), provider_id.clone());
                 }
             }
-            let ingress_latency_ms = first_selection
-                .lock()
-                .ok()
-                .and_then(|selected| *selected)
-                .unwrap_or(selected_at)
-                .duration_since(started)
-                .as_millis() as u64;
+            let ingress_latency_ms = forward_started.duration_since(started).as_millis() as u64;
             state
                 .lifecycle
                 .publish(RequestLifecycleDraft::upstream_responded(
@@ -479,6 +597,11 @@ fn rewrite_request_model(body: &mut Vec<u8>, model_id: &str) -> bool {
         }
         Err(_) => false,
     }
+}
+
+fn is_well_known_discovery_request(path: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    path == "/.well-known" || path.starts_with("/.well-known/") || path.contains("/.well-known/")
 }
 
 fn fallback_endpoints(endpoints: &Arc<RwLock<Vec<UpstreamEndpoint>>>) -> Vec<UpstreamEndpoint> {
@@ -802,7 +925,7 @@ fn finalize_record(
 
 #[cfg(test)]
 mod tests {
-    use super::{prefer_affinity, rewrite_request_model};
+    use super::{is_well_known_discovery_request, prefer_affinity, rewrite_request_model};
     use crate::domain::capability::ApiCapability;
     use crate::network::client::ProxyPolicy;
     use crate::router::forwarder::{UpstreamAuth, UpstreamEndpoint};
@@ -866,6 +989,21 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["provider-a", "provider-b"]
         );
+    }
+
+    #[test]
+    fn local_well_known_discovery_requests_are_recognized_without_forwarding() {
+        for path in [
+            "/.well-known/oauth-protected-resource/mcp",
+            "/.well-known/oauth-authorization-server",
+            "/mcp/.well-known/openid-configuration",
+            "/.well-known/openid-configuration/mcp",
+        ] {
+            assert!(is_well_known_discovery_request(path), "{path}");
+        }
+        for path in ["/mcp", "/v1/responses", "/v1/chat/completions"] {
+            assert!(!is_well_known_discovery_request(path), "{path}");
+        }
     }
 
     #[test]

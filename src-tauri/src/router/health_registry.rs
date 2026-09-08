@@ -12,9 +12,9 @@ impl RouteHealthRegistry {
         let Ok(mut circuits) = self.circuits.lock() else {
             return false;
         };
-        let circuit = circuits
-            .entry(endpoint_id.to_string())
-            .or_insert_with(|| Circuit::new(30));
+        let circuit = circuits.entry(endpoint_id.to_string()).or_insert_with(|| {
+            Circuit::new(crate::domain::health::DEFAULT_CIRCUIT_COOLDOWN_SECONDS)
+        });
         match circuit.state(now) {
             CircuitState::Open { .. } => false,
             CircuitState::ProbeReady => circuit.begin_probe(now),
@@ -34,7 +34,9 @@ impl RouteHealthRegistry {
         if let Ok(mut circuits) = self.circuits.lock() {
             circuits
                 .entry(endpoint_id.to_string())
-                .or_insert_with(|| Circuit::new(30))
+                .or_insert_with(|| {
+                    Circuit::new(crate::domain::health::DEFAULT_CIRCUIT_COOLDOWN_SECONDS)
+                })
                 .record_success(now);
         }
     }
@@ -49,7 +51,9 @@ impl RouteHealthRegistry {
         if let Ok(mut circuits) = self.circuits.lock() {
             circuits
                 .entry(endpoint_id.to_string())
-                .or_insert_with(|| Circuit::new(30))
+                .or_insert_with(|| {
+                    Circuit::new(crate::domain::health::DEFAULT_CIRCUIT_COOLDOWN_SECONDS)
+                })
                 .record_failure(kind, now, retry_after);
         }
     }
@@ -66,13 +70,13 @@ mod tests {
         assert!(registry.eligible("provider-a:OpenAi", 100));
         registry.record_failure("provider-a:OpenAi", FailureKind::Connection, 100, None);
         registry.record_failure("provider-a:OpenAi", FailureKind::Timeout, 101, None);
-        assert!(!registry.eligible("provider-a:OpenAi", 120));
-        assert!(registry.eligible("provider-a:OpenAi", 131));
+        assert!(!registry.eligible("provider-a:OpenAi", 399));
+        assert!(registry.eligible("provider-a:OpenAi", 401));
         assert_eq!(
-            registry.state("provider-a:OpenAi", 131),
+            registry.state("provider-a:OpenAi", 401),
             CircuitState::Probing { successes: 0 }
         );
-        registry.record_success("provider-a:OpenAi", 132);
-        assert!(registry.eligible("provider-a:OpenAi", 132));
+        registry.record_success("provider-a:OpenAi", 402);
+        assert!(registry.eligible("provider-a:OpenAi", 402));
     }
 }

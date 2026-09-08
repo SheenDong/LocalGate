@@ -1,6 +1,6 @@
 [package]
 name = "localgate"
-version = "0.1.0"
+version = "0.1.1"
 description = "A local model gateway for desktop AI clients"
 authors = ["LocalGate contributors"]
 license = "MIT"

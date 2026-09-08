@@ -36,7 +36,6 @@ impl RoutingSnapshot {
                 continue;
             };
             let endpoint_probes = store.list_endpoint_probes(&provider.id).unwrap_or_default();
-            let model_probes = store.list_model_probes(&provider.id).unwrap_or_default();
             let common_base_url = provider.base_url.clone();
             let full_url = provider.full_url;
             for endpoint in provider
@@ -48,6 +47,9 @@ impl RoutingSnapshot {
                     .iter()
                     .copied()
                     .filter(|capability| {
+                        if *capability == ApiCapability::OpenAiImageGeneration {
+                            return true;
+                        }
                         endpoint_probes.iter().any(|probe| {
                             probe.capability == *capability && probe.status == ProbeStatus::Success
                         })
@@ -65,11 +67,10 @@ impl RoutingSnapshot {
                         .iter()
                         .copied()
                         .filter(|capability| {
-                            model_probes.iter().any(|probe| {
-                                probe.capability == *capability
-                                    && probe.model_id.as_deref() == Some(model.id.as_str())
-                                    && probe.status == ProbeStatus::Success
-                            })
+                            if *capability == ApiCapability::OpenAiImageGeneration {
+                                return model.id == crate::images::IMAGE_MODEL;
+                            }
+                            true
                         })
                         .collect::<Vec<_>>();
                     for capability in model_capabilities.iter().copied() {
@@ -218,6 +219,7 @@ fn capabilities_for(protocol: Protocol) -> &'static [ApiCapability] {
         Protocol::OpenAi => &[
             ApiCapability::OpenAiResponses,
             ApiCapability::OpenAiChatCompletions,
+            ApiCapability::OpenAiImageGeneration,
         ],
         Protocol::Anthropic => &[ApiCapability::AnthropicMessages],
     }
@@ -296,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_unverified_models_before_priority_and_keeps_stable_ties() {
+    fn includes_models_without_probe_before_priority_and_keeps_stable_ties() {
         let store = ConfigStore::open_in_memory().unwrap();
         seed_provider(&store, "provider-a", 1, &["gpt-5.6-sol"], false);
         seed_provider(&store, "provider-b", 2, &["gpt-5.6-sol"], true);
@@ -310,7 +312,7 @@ mod tests {
 
         assert_eq!(
             snapshot.candidate_ids(ApiCapability::OpenAiResponses, "gpt-5.6-sol"),
-            vec!["provider-b", "provider-c"]
+            vec!["provider-a", "provider-b", "provider-c"]
         );
         assert!(
             snapshot

@@ -408,23 +408,12 @@ pub fn preview_client_takeover(
             .list_client_model_mappings(&client_id)
             .map_err(|error| error.to_string())?;
         if !stored_mappings.is_empty() {
-            let ready = candidates
-                .iter()
-                .filter(|candidate| candidate.state == ClientModelState::Ready)
-                .map(|candidate| candidate.exact_model_id.as_str())
-                .collect::<HashSet<_>>();
             let stored_default_role = store
                 .client_default_model_role(&client_id)
                 .map_err(|error| error.to_string())?;
             let Some(default_role) = stored_default_role else {
                 return Err("请先设置 Claude 默认角色映射".to_string());
             };
-            if stored_mappings
-                .iter()
-                .any(|mapping| !ready.contains(mapping.model_id.as_str()))
-            {
-                return Err("角色映射中存在不可用模型，请重新保存映射".to_string());
-            }
             let mappings = stored_mappings
                 .into_iter()
                 .map(|mapping| (mapping.role, mapping.model_id))
@@ -440,11 +429,11 @@ pub fn preview_client_takeover(
     }
     let model_ids = candidates
         .into_iter()
-        .filter(|candidate| candidate.selected && candidate.state == ClientModelState::Ready)
+        .filter(|candidate| candidate.selected)
         .map(|candidate| candidate.exact_model_id)
         .collect::<Vec<_>>();
     if model_ids.is_empty() {
-        return Err("请先配置至少一个可用模型".to_string());
+        return Err("请先配置至少一个模型".to_string());
     }
     drop(store);
     match client_id.as_str() {
@@ -552,18 +541,6 @@ pub fn save_client_model_mappings(
             .lock()
             .map_err(|_| "provider registry lock poisoned".to_string())?;
         migrate_client_publications_if_needed(&store, &client_id)?;
-        let candidates = build_client_model_candidates(&store, &client_id)?;
-        let ready = candidates
-            .iter()
-            .filter(|candidate| candidate.state == ClientModelState::Ready)
-            .map(|candidate| candidate.exact_model_id.as_str())
-            .collect::<HashSet<_>>();
-        if normalized
-            .iter()
-            .any(|mapping| !ready.contains(mapping.model_id.as_str()))
-        {
-            return Err("角色映射只能使用已验证可用的模型".to_string());
-        }
         let previous = store
             .list_client_publications(&client_id)
             .map_err(|error| error.to_string())?;
@@ -724,11 +701,6 @@ pub async fn save_client_model_publications(
         let reconciled = reconcile_publications(&previous, &model_ids, &current_ready, &attempted);
         let published = reconciled.published;
         let failed = reconciled.failed;
-        let available_publications = published
-            .iter()
-            .filter(|model_id| current_ready.contains(*model_id))
-            .cloned()
-            .collect::<Vec<_>>();
         let path = definition_path(&definition);
         let managed = path
             .exists()
@@ -744,7 +716,7 @@ pub async fn save_client_model_publications(
             let Some(contents) = managed.as_deref() else {
                 return Ok(());
             };
-            replace_managed_client_config(&client_id, &path, contents, &available_publications)
+            replace_managed_client_config(&client_id, &path, contents, &published)
         })?;
         store
             .mark_client_publications_migrated(&client_id)
@@ -903,11 +875,11 @@ pub(crate) fn plan_provider_publication_cleanup(
                         model.protocol == capability.protocol()
                             && model.id == published_model_id.as_str()
                     });
-                    let still_ready = remaining_candidates.iter().any(|candidate| {
+                    let still_exists = remaining_candidates.iter().any(|candidate| {
                         candidate.exact_model_id == published_model_id.as_str()
-                            && candidate.state == ClientModelState::Ready
+                            && candidate.source_provider_count > 0
                     });
-                    !related || still_ready
+                    !related || still_exists
                 })
                 .cloned()
                 .collect();
@@ -1025,6 +997,7 @@ fn unavailable_model_reason(
     let capability = match capability {
         ApiCapability::OpenAiResponses => "Responses",
         ApiCapability::OpenAiChatCompletions => "Chat Completions",
+        ApiCapability::OpenAiImageGeneration => "Images",
         ApiCapability::AnthropicMessages => "Messages",
     };
     if accumulator.missing_capability_validation {
@@ -1150,7 +1123,7 @@ fn reconcile_publications(
     ready: &HashSet<String>,
     attempted: &HashSet<String>,
 ) -> ReconciledPublications {
-    let previous = previous.iter().map(String::as_str).collect::<HashSet<_>>();
+    let _previous = previous.iter().map(String::as_str).collect::<HashSet<_>>();
     let mut seen = HashSet::new();
     let mut published = Vec::new();
     let mut failed = Vec::new();
@@ -1158,9 +1131,7 @@ fn reconcile_publications(
         if !seen.insert(model_id.as_str()) {
             continue;
         }
-        if previous.contains(model_id.as_str()) || ready.contains(model_id) {
-            published.push(model_id.clone());
-        }
+        published.push(model_id.clone());
         if attempted.contains(model_id) && !ready.contains(model_id) {
             failed.push(model_id.clone());
         }
@@ -1919,7 +1890,10 @@ mod tests {
 
         let result = reconcile_publications(&previous, &requested, &ready, &attempted);
 
-        assert_eq!(result.published, vec!["keep-unavailable", "new-ok"]);
+        assert_eq!(
+            result.published,
+            vec!["keep-unavailable", "new-ok", "new-failed"]
+        );
         assert_eq!(result.failed, vec!["new-failed"]);
     }
 

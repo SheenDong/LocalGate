@@ -14,7 +14,7 @@ describe("application shell", () => {
     for (const label of [
       "运行总览",
       "供应商",
-      "客户端接入",
+      "客户端",
       "请求记录",
       "设置",
     ]) {

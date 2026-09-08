@@ -33,12 +33,12 @@ interface TopologyClient {
 }
 
 const gatewayHudRanges = [
-  { value: "12h", label: "Last 12 Hours" },
-  { value: "24h", label: "Last 24 Hours" },
-  { value: "3d", label: "Last 3 Days" },
-  { value: "7d", label: "Last 7 Days" },
-  { value: "30d", label: "Last 1 Month" },
-  { value: "all", label: "ALL IN" },
+  { value: "1h", label: "最近 1 小时" },
+  { value: "6h", label: "最近 6 小时" },
+  { value: "12h", label: "最近 12 小时" },
+  { value: "1d", label: "最近 1 天" },
+  { value: "1w", label: "最近 1 周" },
+  { value: "1mo", label: "最近 1 月" },
 ] as const satisfies ReadonlyArray<{ value: GatewayHudRange; label: string }>;
 
 const fallbackClients: TopologyClient[] = [
@@ -108,7 +108,7 @@ function prioritizedProviders(
 export function OverviewPage({ overview, providers }: OverviewPageProps) {
   const [clients, setClients] = useState<TopologyClient[]>(fallbackClients);
   const [requests, setRequests] = useState<RequestEventSummary[]>([]);
-  const [gatewayRange, setGatewayRange] = useState<GatewayHudRange>("24h");
+  const [gatewayRange, setGatewayRange] = useState<GatewayHudRange>("1d");
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [requestsError, setRequestsError] = useState("");
   const lifecycle = useRequestLifecycle();

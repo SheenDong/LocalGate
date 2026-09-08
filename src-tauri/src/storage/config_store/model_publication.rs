@@ -318,6 +318,7 @@ fn capability_name(capability: ApiCapability) -> &'static str {
     match capability {
         ApiCapability::OpenAiResponses => "openai_responses",
         ApiCapability::OpenAiChatCompletions => "openai_chat_completions",
+        ApiCapability::OpenAiImageGeneration => "openai_image_generation",
         ApiCapability::AnthropicMessages => "anthropic_messages",
     }
 }
@@ -326,6 +327,7 @@ fn parse_capability(value: &str) -> rusqlite::Result<ApiCapability> {
     match value {
         "openai_responses" => Ok(ApiCapability::OpenAiResponses),
         "openai_chat_completions" => Ok(ApiCapability::OpenAiChatCompletions),
+        "openai_image_generation" => Ok(ApiCapability::OpenAiImageGeneration),
         "anthropic_messages" => Ok(ApiCapability::AnthropicMessages),
         _ => Err(rusqlite::Error::InvalidQuery),
     }

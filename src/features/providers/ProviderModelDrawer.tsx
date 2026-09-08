@@ -173,14 +173,14 @@ export function ProviderModelDrawer(props: ProviderModelDrawerProps) {
         role="dialog"
       >
         <header className="client-model-drawer__head">
-          <div><h2>{protocolLabel(props.protocol)} 接入模型</h2><p>选择进入当前供应商模型目录的模型</p></div>
+          <div><h2>{protocolLabel(props.protocol)} 接入模型</h2><p>使用模型直接映射或自定义模型，也可以暂不接入模型</p></div>
           <button aria-label="关闭" className="client-drawer-icon" onClick={requestClose} title="关闭" type="button"><X aria-hidden="true" size={18} /></button>
         </header>
         <div className="client-model-drawer__tools">
           <div aria-live="polite" className="client-model-selection-summary"><strong>已选择 {draft.size} 个</strong><span>已发现 {props.discovered.length} 个</span></div>
           <div aria-label="模型来源" className="provider-onboarding-tabs" role="tablist">
-            <button aria-selected={tab === "discovered"} className={tab === "discovered" ? "is-active" : ""} onClick={() => selectTab("discovered")} role="tab" tabIndex={tab === "discovered" ? 0 : -1} type="button">发现模型</button>
-            <button aria-selected={tab === "manual"} className={tab === "manual" ? "is-active" : ""} onClick={() => selectTab("manual")} role="tab" tabIndex={tab === "manual" ? 0 : -1} type="button">手工添加</button>
+            <button aria-selected={tab === "discovered"} className={tab === "discovered" ? "is-active" : ""} onClick={() => selectTab("discovered")} role="tab" tabIndex={tab === "discovered" ? 0 : -1} type="button">模型直接映射</button>
+            <button aria-selected={tab === "manual"} className={tab === "manual" ? "is-active" : ""} onClick={() => selectTab("manual")} role="tab" tabIndex={tab === "manual" ? 0 : -1} type="button">自定义模型</button>
           </div>
           {tab === "discovered" && <label className="client-model-search">
               <Search aria-hidden="true" size={17} />
@@ -188,12 +188,12 @@ export function ProviderModelDrawer(props: ProviderModelDrawerProps) {
               <input aria-label="搜索模型" disabled={props.catalogState === "loading"} onChange={(event) => setQuery(event.target.value)} placeholder="搜索模型 ID" ref={searchRef} role="searchbox" value={query} />
             </label>}
           {props.catalogState === "loading" && <div className="provider-onboarding-notice is-visible"><LoaderCircle aria-hidden="true" className="is-spinning" size={16} /><div><strong>正在读取模型目录</strong><span>当前选择保持不变。</span></div></div>}
-          {props.catalogState === "unsupported" && <div className="provider-onboarding-notice is-visible is-warning"><ListX aria-hidden="true" size={16} /><div><strong>供应商未提供模型列表</strong><span>可切换到“手工添加”输入真实模型 ID。</span></div></div>}
+          {props.catalogState === "unsupported" && <div className="provider-onboarding-notice is-visible is-warning"><ListX aria-hidden="true" size={16} /><div><strong>供应商未提供模型列表</strong><span>可切换到“自定义模型”输入真实模型 ID。</span></div></div>}
           {props.catalogState === "error" && <div className="provider-onboarding-notice is-visible is-danger" role="alert"><CircleAlert aria-hidden="true" size={16} /><div><strong>模型目录读取失败</strong><span>{props.catalogError || "请检查网络或系统代理，当前选择已保留。"}</span><button className="provider-onboarding-refresh" onClick={() => void props.onRefresh()} type="button"><RefreshCw aria-hidden="true" size={13} />重新读取</button></div></div>}
         </div>
         {tab === "discovered" ? <div className="client-model-list">
             {props.catalogState === "idle" ? (
-              <div className="client-model-state"><strong>尚未读取模型目录</strong><p>可重新读取或切换到手工添加。</p><button className="button-secondary" onClick={() => void props.onRefresh()} type="button">读取模型</button></div>
+              <div className="client-model-state"><strong>尚未读取模型目录</strong><p>可重新读取或切换到自定义模型。</p><button className="button-secondary" onClick={() => void props.onRefresh()} type="button">读取模型</button></div>
             ) : props.catalogState !== "success" && candidates.length === 0 ? (
               <div className="client-model-state"><strong>{props.catalogState === "loading" ? "正在读取模型" : "暂无发现模型"}</strong></div>
             ) : visible.length === 0 ? (
@@ -211,15 +211,15 @@ export function ProviderModelDrawer(props: ProviderModelDrawerProps) {
             })}
           </div> : <div className="provider-onboarding-manual-panel">
             <div className="provider-manual-editor">
-              <p>模型列表不可用或缺少目标模型时，在这里连续添加真实模型 ID。</p>
+              <p>模型列表不可用或缺少目标模型时，在这里连续添加自定义模型 ID。</p>
               <div className="provider-manual-input">
-                <label className="form-field"><span>模型 ID</span><input aria-label="手工模型 ID" onChange={(event) => setManualInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addManual(); } }} placeholder="例如 qwen3-max" ref={manualInputRef} value={manualInput} /></label>
+                <label className="form-field"><span>自定义模型 ID</span><input aria-label="自定义模型 ID" onChange={(event) => setManualInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addManual(); } }} placeholder="例如 qwen3-max" ref={manualInputRef} value={manualInput} /></label>
                 <button className="button-secondary" onClick={addManual} type="button"><Plus aria-hidden="true" size={17} />添加</button>
               </div>
               <div aria-live="polite" className="provider-manual-feedback" role="status">{manualFeedback}</div>
             </div>
             <div className="client-model-list">
-              {manual.map((model) => <div className="provider-manual-row" key={model.id}><div><strong title={model.id}>{model.id}</strong><small>手工添加 · {draft.has(model.id) ? "已接入" : "未接入"}</small></div><button aria-label={`删除模型 ${model.id}`} className="client-drawer-icon" onClick={() => removeManual(model.id)} title={`删除模型 ${model.id}`} type="button"><Trash2 aria-hidden="true" size={17} /></button></div>)}
+              {manual.map((model) => <div className="provider-manual-row" key={model.id}><div><strong title={model.id}>{model.id}</strong><small>手工添加 · {draft.has(model.id) ? "已接入" : "未接入"}</small></div><button aria-label={`删除自定义模型 ${model.id}`} className="client-drawer-icon" onClick={() => removeManual(model.id)} title={`删除自定义模型 ${model.id}`} type="button"><Trash2 aria-hidden="true" size={17} /></button></div>)}
             </div>
           </div>}
         <footer className="client-model-drawer__actions">

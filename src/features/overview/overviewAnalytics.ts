@@ -1,7 +1,7 @@
 import type { RequestEventSummary } from "../../lib/contracts";
 
 export type AnalyticsRange = "today" | "7d" | "30d";
-export type GatewayHudRange = "12h" | "24h" | "3d" | "7d" | "30d" | "all";
+export type GatewayHudRange = "1h" | "6h" | "12h" | "1d" | "1w" | "1mo";
 export type AnalyticsView = "token" | "heatmap" | "quality";
 export type TokenMetric = "total" | "input" | "output" | "cacheRead";
 export type AnalyticsGranularity = "hour" | "day";
@@ -119,15 +119,15 @@ export function eventsInRange(events: RequestEventSummary[], range: AnalyticsRan
 }
 
 export function eventsInGatewayHudRange(events: RequestEventSummary[], range: GatewayHudRange, now = new Date()) {
-  if (range === "all") return events.filter((event) => eventDate(event.startedAt) != null);
-  const durations: Record<Exclude<GatewayHudRange, "all">, number> = {
-    "12h": 12 * 60 * 60 * 1000,
-    "24h": 24 * 60 * 60 * 1000,
-    "3d": 3 * 24 * 60 * 60 * 1000,
-    "7d": 7 * 24 * 60 * 60 * 1000,
-    "30d": 30 * 24 * 60 * 60 * 1000,
+  const durationsInMinutes: Record<GatewayHudRange, number> = {
+    "1h": 60,
+    "6h": 6 * 60,
+    "12h": 12 * 60,
+    "1d": 24 * 60,
+    "1w": 7 * 24 * 60,
+    "1mo": 30 * 24 * 60,
   };
-  const start = now.getTime() - durations[range];
+  const start = now.getTime() - durationsInMinutes[range] * 60 * 1000;
   return events.filter((event) => {
     const date = eventDate(event.startedAt);
     return date != null && date.getTime() >= start && date.getTime() <= now.getTime();

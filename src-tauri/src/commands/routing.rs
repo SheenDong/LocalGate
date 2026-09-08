@@ -313,6 +313,7 @@ fn capabilities_for(protocol: Protocol) -> &'static [ApiCapability] {
         Protocol::OpenAi => &[
             ApiCapability::OpenAiResponses,
             ApiCapability::OpenAiChatCompletions,
+            ApiCapability::OpenAiImageGeneration,
         ],
         Protocol::Anthropic => &[ApiCapability::AnthropicMessages],
     }
@@ -322,6 +323,7 @@ fn capability_name(capability: ApiCapability) -> &'static str {
     match capability {
         ApiCapability::OpenAiResponses => "Responses API",
         ApiCapability::OpenAiChatCompletions => "Chat Completions",
+        ApiCapability::OpenAiImageGeneration => "OpenAI Image Generation",
         ApiCapability::AnthropicMessages => "Messages API",
     }
 }

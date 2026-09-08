@@ -3,6 +3,7 @@ pub mod clients;
 pub mod commands;
 pub mod domain;
 pub mod events;
+pub mod images;
 pub mod network;
 pub mod platform;
 mod provider_deletion;
@@ -51,6 +52,7 @@ pub fn run() {
                     request_store.clone(),
                     lifecycle,
                     outbound.clone(),
+                    data_dir.join("generated-images"),
                 ),
             ) {
                 Ok(started) => {
@@ -128,6 +130,9 @@ pub fn run() {
             commands::clients::preview_client_takeover,
             commands::clients::apply_client_takeover,
             commands::clients::restore_client,
+            commands::images::list_image_records,
+            commands::images::get_image_record,
+            commands::images::delete_image_record,
             commands::routing::get_routing_policy,
             commands::routing::set_routing_provider_order,
             commands::settings::get_settings,

@@ -446,18 +446,16 @@ describe("overview page", () => {
     render(<OverviewPage overview={overview} providers={providers} />);
 
     const range = await screen.findByRole("combobox", { name: "时间范围" });
-    expect(range).toHaveValue("24h");
+    expect(range).toHaveValue("1d");
     expect(await screen.findByText("4000.0 毫秒")).toBeVisible();
     expect(screen.getByText("1.0 秒")).toBeVisible();
 
-    fireEvent.change(range, { target: { value: "12h" } });
+    fireEvent.change(range, { target: { value: "1h" } });
     expect(screen.getByText("1.0 秒")).toBeVisible();
 
-    fireEvent.change(range, { target: { value: "all" } });
-    expect(await screen.findByText("6000.0 毫秒")).toBeVisible();
-    expect(screen.getByText("2.0 秒")).toBeVisible();
-    expect(screen.getByRole("option", { name: "Last 12 Hours" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "ALL IN" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "最近 1 小时" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "最近 1 月" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "ALL IN" })).not.toBeInTheDocument();
   });
 
   it("shows unavailable historical metrics when the selected event range is empty", async () => {

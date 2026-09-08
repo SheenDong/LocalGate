@@ -2,6 +2,7 @@ pub mod app;
 pub mod balance;
 pub mod clients;
 pub mod connection_test;
+pub mod images;
 pub mod overview;
 pub mod providers;
 pub mod requests;

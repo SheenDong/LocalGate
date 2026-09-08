@@ -208,7 +208,7 @@ export function ClientModelDrawer(props: ClientModelDrawerProps) {
               const state = stateCopy(candidate);
               const source = sourceCopy(candidate);
               const checked = draft.has(candidate.exactModelId);
-              const disabled = saving || (candidate.state === "unavailable" && !checked);
+              const disabled = saving;
               return (
                 <label className={`client-model-row client-model-row--${state.tone}`} key={candidate.exactModelId}>
                   <input checked={checked} disabled={disabled} onChange={() => toggle(candidate)} type="checkbox" />

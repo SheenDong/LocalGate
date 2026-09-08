@@ -29,7 +29,7 @@ export interface NavigationItem {
 export const primaryNavigation: NavigationItem[] = [
   { id: "overview", label: "运行总览", icon: Activity, layout: "scene" },
   { id: "providers", label: "供应商", icon: Building2, layout: "fluid" },
-  { id: "clients", label: "客户端接入", icon: Cable, layout: "form" },
+  { id: "clients", label: "客户端", icon: Cable, layout: "form" },
   { id: "requests", label: "请求记录", icon: ListTree, layout: "fluid" },
   { id: "usage", label: "用量与余额", icon: WalletCards, layout: "fluid" },
   { id: "settings", label: "设置", icon: Settings, layout: "form" },

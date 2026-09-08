@@ -2,14 +2,14 @@ use crate::domain::capability::{ApiCapability, ProbeStatus};
 use crate::domain::provider_address::capability_url as build_capability_url;
 use crate::network::client::{OutboundHttpClient, OutboundRequest, ProxyPolicy};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use url::Url;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityProbeResult {
     pub capability: ApiCapability,
@@ -105,7 +105,11 @@ async fn probe_capability_with_timeout(
         Ok(body) => serde_json::from_slice::<Value>(&body).ok(),
         Err(_) => None,
     };
-    let probe_status = classify_response(status, body.as_ref(), capability);
+    let endpoint_probe = model_id.is_empty();
+    let mut probe_status = classify_response(status, body.as_ref(), capability);
+    if endpoint_probe && matches!(probe_status, ProbeStatus::ModelUnavailable) {
+        probe_status = ProbeStatus::Success;
+    }
     result(
         capability,
         model_id,
@@ -148,6 +152,16 @@ fn probe_request(
                 "stream": false,
             })
         }
+        ApiCapability::OpenAiImageGeneration => {
+            insert_bearer(&mut headers, api_key)?;
+            // This is deliberately an invalid generation request. It verifies
+            // auth/path/model without paying for a real image.
+            json!({
+                "model": model_id,
+                "prompt": "__localgate_connectivity__",
+                "n": 0,
+            })
+        }
         ApiCapability::AnthropicMessages => {
             headers.insert(
                 "x-api-key",
@@ -186,6 +200,13 @@ fn classify_response(
 ) -> ProbeStatus {
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ProbeStatus::AuthenticationFailure,
+        StatusCode::BAD_REQUEST if capability == ApiCapability::OpenAiImageGeneration => {
+            if body.is_some_and(is_model_error) {
+                ProbeStatus::ModelUnavailable
+            } else {
+                ProbeStatus::Success
+            }
+        }
         StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => ProbeStatus::PathUnsupported,
         StatusCode::TOO_MANY_REQUESTS => ProbeStatus::RateLimited,
         status if status.is_server_error() => ProbeStatus::UpstreamFailure,
@@ -222,6 +243,7 @@ fn has_success_shape(body: &Value, capability: ApiCapability) -> bool {
                 && body.get("type").and_then(Value::as_str) == Some("message")
                 && body.get("content").is_some_and(Value::is_array)
         }
+        ApiCapability::OpenAiImageGeneration => body.get("data").is_some_and(Value::is_array),
     }
 }
 
@@ -477,6 +499,31 @@ mod tests {
 
         assert_eq!(responses.status, ProbeStatus::Success);
         assert_eq!(chat.status, ProbeStatus::PathUnsupported);
+    }
+
+    #[tokio::test]
+    async fn endpoint_only_probe_treats_an_invalid_empty_model_as_valid_endpoint() {
+        let (base_url, _) = spawn_server(vec![(
+            "/v1/responses",
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"type":"invalid_request_error","code":"model_not_found"}}"#,
+        )])
+        .await;
+        let result = probe_capability_with_timeout(
+            &direct_client(),
+            ProxyPolicy::Direct,
+            &format!("{base_url}/v1"),
+            false,
+            "secret-key",
+            ApiCapability::OpenAiResponses,
+            "",
+            Duration::from_secs(1),
+        )
+        .await;
+
+        assert_eq!(result.status, ProbeStatus::Success);
+        assert_eq!(result.status_code, Some(400));
+        assert_eq!(result.model_id, "");
     }
 
     #[tokio::test]

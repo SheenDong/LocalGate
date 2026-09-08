@@ -75,6 +75,11 @@ struct TrayMenuState {
 }
 
 #[cfg(target_os = "macos")]
+struct TrayContextMenuState {
+    menu: tauri::menu::Menu<tauri::Wry>,
+}
+
+#[cfg(target_os = "macos")]
 pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use crate::router::runtime::RouterRuntimeState;
     use tauri::Manager;
@@ -92,10 +97,10 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .items(&[&open, &refresh, &toggle, &separator, &quit])
         .build()?;
     app.manage(TrayMenuState { toggle });
+    app.manage(TrayContextMenuState { menu: menu.clone() });
     TrayIconBuilder::with_id("main")
         .icon(icon_for(initial.icon))
         .icon_as_template(true)
-        .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip(initial.tooltip)
         .on_tray_icon_event(|tray, event| {
@@ -106,8 +111,16 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                eprintln!("[tray-debug] click position={position:?}");
                 toggle_quick_console(tray.app_handle().clone(), position);
+            }
+            if let TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || show_tray_context_menu(app));
             }
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -126,14 +139,27 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
+fn show_tray_context_menu(app: tauri::AppHandle) {
+    use tauri::Manager;
+    use tauri::menu::ContextMenu;
+
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("Tray 右键菜单宿主窗口缺失");
+        return;
+    };
+    let window = window.as_ref().window();
+    if let Err(error) = app.state::<TrayContextMenuState>().menu.popup(window) {
+        eprintln!("Tray 右键菜单弹出失败：{error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn toggle_quick_console(app: tauri::AppHandle, cursor: tauri::PhysicalPosition<f64>) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("quick") else {
-        eprintln!("[tray-debug] quick window missing");
+        eprintln!("Tray 快捷窗口缺失");
         return;
     };
-    eprintln!("[tray-debug] toggling quick window");
-
     if window.is_visible().unwrap_or(false) {
         let _ = window.hide();
         return;
@@ -143,10 +169,9 @@ fn toggle_quick_console(app: tauri::AppHandle, cursor: tauri::PhysicalPosition<f
     let width = 360.0 * scale;
     let x = cursor.x - width + 24.0 * scale;
     let y = cursor.y + 12.0 * scale;
-    let set_position = window.set_position(tauri::PhysicalPosition::new(x, y));
-    let show = window.show();
-    let focus = window.set_focus();
-    eprintln!("[tray-debug] show result position={set_position:?} show={show:?} focus={focus:?}");
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 #[cfg(target_os = "macos")]

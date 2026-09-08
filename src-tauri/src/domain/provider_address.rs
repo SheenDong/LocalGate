@@ -26,6 +26,7 @@ pub fn capability_url(
     let target = match capability {
         ApiCapability::OpenAiResponses => &["v1", "responses"][..],
         ApiCapability::OpenAiChatCompletions => &["v1", "chat", "completions"][..],
+        ApiCapability::OpenAiImageGeneration => &["v1", "images", "generations"][..],
         ApiCapability::AnthropicMessages => &["v1", "messages"][..],
     };
     append_with_longest_overlap(&mut url, target)?;

@@ -20,6 +20,7 @@ use crate::storage::credential_store::CredentialStore;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -93,6 +94,8 @@ pub struct ProviderSaveRequest {
     pub draft: ProviderDraft,
     pub api_key: Option<String>,
     pub validation_models: Vec<ProviderValidationModel>,
+    #[serde(default)]
+    pub capability_probes: Vec<CapabilityProbeResult>,
     pub balance_draft: BalanceQueryConfig,
 }
 
@@ -179,9 +182,6 @@ pub async fn inspect_provider_endpoint(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "请输入 API Key".to_string())?;
     let model_id = request.validation_model_id;
-    if model_id.is_empty() {
-        return Err("请输入验证模型 ID".to_string());
-    }
     Ok(inspect_endpoint(
         &outbound,
         ProxyPolicy::from(request.use_system_proxy),
@@ -216,7 +216,9 @@ async fn inspect_endpoint(
         Ok(models) => (models, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    if !models.iter().any(|model| model.id == validation_model_id) {
+    if !validation_model_id.is_empty()
+        && !models.iter().any(|model| model.id == validation_model_id)
+    {
         models.push(ProviderModelDraft {
             protocol,
             id: validation_model_id.to_string(),
@@ -331,6 +333,7 @@ pub async fn create_provider(
         draft,
         api_key,
         validation_models,
+        capability_probes,
         balance_draft,
     } = request;
     let balance_schedule = (balance_draft.enabled, balance_draft.interval_minutes);
@@ -368,7 +371,7 @@ pub async fn create_provider(
     } else {
         None
     };
-    let probes = Vec::new();
+    let probes = normalized_capability_probes(&draft, &validation_models, capability_probes);
     let (provider, summary) = {
         let store = registry
             .0
@@ -428,6 +431,7 @@ pub async fn update_provider(
         draft,
         api_key,
         validation_models,
+        capability_probes,
         balance_draft,
     } = request;
     let balance_schedule = (balance_draft.enabled, balance_draft.interval_minutes);
@@ -472,7 +476,7 @@ pub async fn update_provider(
     } else {
         None
     };
-    let probes = Vec::new();
+    let probes = normalized_capability_probes(&draft, &validation_models, capability_probes);
     let (provider, summary) = {
         let store = registry
             .0
@@ -527,6 +531,9 @@ fn validate_provider_validation_models(
     draft: &ProviderDraft,
     selections: &[ProviderValidationModel],
 ) -> Result<(), String> {
+    if selections.is_empty() {
+        return Ok(());
+    }
     for selection in selections {
         let label = protocol_label(selection.protocol);
         if !draft
@@ -555,18 +562,39 @@ fn validate_provider_validation_models(
             return Err(format!("{label} 连接验证模型必须属于接入模型"));
         }
     }
-    for endpoint in draft.endpoints.iter().filter(|endpoint| endpoint.enabled) {
-        if !selections
-            .iter()
-            .any(|selection| selection.protocol == endpoint.protocol)
-        {
-            return Err(format!(
-                "{} 协议缺少连接验证模型",
-                protocol_label(endpoint.protocol)
-            ));
-        }
-    }
     Ok(())
+}
+
+fn normalized_capability_probes(
+    draft: &ProviderDraft,
+    validation_models: &[ProviderValidationModel],
+    probes: Vec<CapabilityProbeResult>,
+) -> Vec<CapabilityProbeResult> {
+    let enabled_protocols: std::collections::HashSet<_> = draft
+        .endpoints
+        .iter()
+        .filter(|endpoint| endpoint.enabled)
+        .map(|endpoint| endpoint.protocol)
+        .collect();
+    let validation_model = |protocol: Protocol| {
+        validation_models
+            .iter()
+            .find(|selection| selection.protocol == protocol)
+            .map(|selection| selection.model_id.as_str())
+    };
+    let no_validation_models = validation_models.is_empty();
+
+    let mut seen = std::collections::HashSet::new();
+    probes
+        .into_iter()
+        .filter(|probe| {
+            enabled_protocols.contains(&probe.capability.protocol())
+                && (no_validation_models
+                    || validation_model(probe.capability.protocol())
+                        == Some(probe.model_id.as_str()))
+                && seen.insert(probe.capability)
+        })
+        .collect()
 }
 
 fn persist_validated_provider(
@@ -583,8 +611,16 @@ fn persist_validated_provider(
     if ProviderSaveSnapshot::capture(store, credentials, provider_id)? != *snapshot {
         return Err("供应商已被其他操作更新，请重新打开后再保存".to_string());
     }
-    let replace_probes =
-        provider_capability_inputs_changed(snapshot, draft, api_key, validation_models);
+    let changed_protocols =
+        provider_capability_protocols_changed(snapshot, draft, api_key, validation_models);
+    let probe_protocols = probes
+        .iter()
+        .map(|probe| probe.capability.protocol())
+        .collect::<HashSet<_>>();
+    let replace_protocols = probe_protocols
+        .union(&changed_protocols)
+        .copied()
+        .collect::<Vec<_>>();
     let save_result = (|| {
         store
             .save_provider(provider_id, draft)
@@ -601,9 +637,9 @@ fn persist_validated_provider(
                 .set_provider_enabled(provider_id, false)
                 .map_err(|_| "无法保留供应商停用状态".to_string())?;
         }
-        if replace_probes {
+        if !replace_protocols.is_empty() {
             store
-                .invalidate_provider_probes(provider_id, &[Protocol::OpenAi, Protocol::Anthropic])
+                .invalidate_provider_probes(provider_id, &replace_protocols)
                 .map_err(|_| "无法刷新能力验证结果".to_string())?;
             let verified_at = unix_timestamp()?;
             for probe in probes {
@@ -650,45 +686,99 @@ fn persist_validated_provider(
     Ok(())
 }
 
+#[cfg(test)]
 fn provider_capability_inputs_changed(
     snapshot: &ProviderSaveSnapshot,
     draft: &ProviderDraft,
     api_key: Option<&str>,
     validation_models: &[ProviderValidationModel],
 ) -> bool {
+    !provider_capability_protocols_changed(snapshot, draft, api_key, validation_models).is_empty()
+}
+
+fn provider_capability_protocols_changed(
+    snapshot: &ProviderSaveSnapshot,
+    draft: &ProviderDraft,
+    api_key: Option<&str>,
+    validation_models: &[ProviderValidationModel],
+) -> HashSet<Protocol> {
+    let all_protocols = [Protocol::OpenAi, Protocol::Anthropic]
+        .into_iter()
+        .collect::<HashSet<_>>();
     let Some(existing) = snapshot.provider.as_ref() else {
-        return true;
+        return all_protocols;
     };
     let credential_changed = api_key
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some_and(|value| snapshot.credential.as_deref() != Some(value));
-    let endpoints_changed = existing.endpoints.len() != draft.endpoints.len()
-        || draft.endpoints.iter().any(|current| {
-            existing
-                .endpoints
-                .iter()
-                .find(|saved| saved.protocol == current.protocol)
-                .is_none_or(|saved| {
-                    saved.base_url != current.base_url.trim() || saved.enabled != current.enabled
-                })
-        });
-    let models_changed = existing.models.len() != draft.models.len()
-        || draft
-            .models
-            .iter()
-            .any(|current| !existing.models.contains(current));
-    let validation_models_changed = existing.validation_models.len() != validation_models.len()
-        || validation_models
-            .iter()
-            .any(|current| !existing.validation_models.contains(current));
-
-    credential_changed
+    if credential_changed
         || existing.base_url != draft.base_url.trim()
         || existing.full_url != draft.full_url
-        || endpoints_changed
-        || models_changed
-        || validation_models_changed
+    {
+        return all_protocols;
+    }
+
+    let mut changed = HashSet::new();
+    for current in &draft.endpoints {
+        let saved = existing
+            .endpoints
+            .iter()
+            .find(|saved| saved.protocol == current.protocol);
+        if saved.is_none_or(|saved| {
+            saved.base_url != current.base_url.trim() || saved.enabled != current.enabled
+        }) {
+            changed.insert(current.protocol);
+        }
+    }
+    for saved in &existing.endpoints {
+        if !draft
+            .endpoints
+            .iter()
+            .any(|current| current.protocol == saved.protocol)
+        {
+            changed.insert(saved.protocol);
+        }
+    }
+
+    for protocol in [Protocol::OpenAi, Protocol::Anthropic] {
+        let existing_models = existing
+            .models
+            .iter()
+            .filter(|model| model.protocol == protocol)
+            .collect::<Vec<_>>();
+        let draft_models = draft
+            .models
+            .iter()
+            .filter(|model| model.protocol == protocol)
+            .collect::<Vec<_>>();
+        if existing_models.len() != draft_models.len()
+            || draft_models
+                .iter()
+                .any(|current| !existing_models.contains(current))
+        {
+            changed.insert(protocol);
+        }
+
+        let existing_validations = existing
+            .validation_models
+            .iter()
+            .filter(|selection| selection.protocol == protocol)
+            .collect::<Vec<_>>();
+        let draft_validations = validation_models
+            .iter()
+            .filter(|selection| selection.protocol == protocol)
+            .collect::<Vec<_>>();
+        if existing_validations.len() != draft_validations.len()
+            || draft_validations
+                .iter()
+                .any(|current| !existing_validations.contains(current))
+        {
+            changed.insert(protocol);
+        }
+    }
+
+    changed
 }
 
 fn restore_provider_snapshot(
@@ -833,6 +923,7 @@ fn capabilities_for_protocol(protocol: Protocol) -> &'static [ApiCapability] {
         Protocol::OpenAi => &[
             ApiCapability::OpenAiResponses,
             ApiCapability::OpenAiChatCompletions,
+            ApiCapability::OpenAiImageGeneration,
         ],
         Protocol::Anthropic => &[ApiCapability::AnthropicMessages],
     }
@@ -1112,9 +1203,10 @@ fn summarize_capabilities(
     provider: &StoredProvider,
     probes: &[StoredProbeResult],
 ) -> CapabilitySummary {
-    const ORDERED_CAPABILITIES: [ApiCapability; 3] = [
+    const ORDERED_CAPABILITIES: [ApiCapability; 4] = [
         ApiCapability::OpenAiResponses,
         ApiCapability::OpenAiChatCompletions,
+        ApiCapability::OpenAiImageGeneration,
         ApiCapability::AnthropicMessages,
     ];
 
@@ -1189,9 +1281,9 @@ fn summary_for_stored(
 mod tests {
     use super::{
         ProviderSaveSnapshot, balance_query_inputs_changed, inspect_endpoint, logo_read_metadata,
-        persist_validated_provider, provider_capability_inputs_changed,
-        refresh_saved_balance_state, resolve_api_key, summarize_capabilities,
-        validate_provider_validation_models,
+        normalized_capability_probes, persist_validated_provider,
+        provider_capability_inputs_changed, refresh_saved_balance_state, resolve_api_key,
+        summarize_capabilities, validate_provider_validation_models,
     };
     use crate::balance::config::default_balance_config;
     use crate::balance::runtime::{BalanceRuntime, BalanceStatus};
@@ -1406,6 +1498,162 @@ mod tests {
     }
 
     #[test]
+    fn saving_openai_validation_preserves_saved_anthropic_validation() {
+        let store = ConfigStore::open_in_memory().unwrap();
+        let credentials = MemoryCredentialStore::default();
+        let mut original = draft("Provider");
+        original.endpoints.push(ProviderEndpointDraft {
+            protocol: Protocol::Anthropic,
+            base_url: "https://api.example.com/anthropic".into(),
+            priority: 2,
+            enabled: true,
+        });
+        original.models.push(ProviderModelDraft {
+            protocol: Protocol::Anthropic,
+            id: "Claude-X".into(),
+            source: ModelSource::Discovered,
+        });
+        let validation_models = vec![
+            ProviderValidationModel {
+                protocol: Protocol::OpenAi,
+                model_id: "Model-X".into(),
+            },
+            ProviderValidationModel {
+                protocol: Protocol::Anthropic,
+                model_id: "Claude-X".into(),
+            },
+        ];
+
+        fn saved_probe(capability: ApiCapability) -> StoredProbeResult {
+            StoredProbeResult {
+                provider_id: "provider-1".into(),
+                capability,
+                model_id: None,
+                status: ProbeStatus::Success,
+                verified_at: 100,
+                detail: Some("旧验证结果".into()),
+            }
+        }
+
+        let openai_endpoint_probe = saved_probe(ApiCapability::OpenAiResponses);
+        let openai_model_probe = StoredProbeResult {
+            model_id: Some("Model-X".into()),
+            ..openai_endpoint_probe.clone()
+        };
+        let anthropic_endpoint_probe = saved_probe(ApiCapability::AnthropicMessages);
+        let anthropic_model_probe = StoredProbeResult {
+            model_id: Some("Claude-X".into()),
+            ..anthropic_endpoint_probe.clone()
+        };
+
+        store.save_provider("provider-1", &original).unwrap();
+        store
+            .replace_provider_validation_models("provider-1", &validation_models)
+            .unwrap();
+        credentials.put("provider-1", "secret").unwrap();
+        let balance = default_balance_config("provider-1");
+        store.save_balance_config(&balance).unwrap();
+        store.save_endpoint_probe(&openai_endpoint_probe).unwrap();
+        store
+            .save_endpoint_probe(&anthropic_endpoint_probe)
+            .unwrap();
+        store.save_model_probe(&openai_model_probe).unwrap();
+        store.save_model_probe(&anthropic_model_probe).unwrap();
+        let snapshot = ProviderSaveSnapshot::capture(&store, &credentials, "provider-1").unwrap();
+
+        let openai_probe = CapabilityProbeResult {
+            capability: ApiCapability::OpenAiResponses,
+            model_id: "Model-X".into(),
+            status: ProbeStatus::Success,
+            status_code: Some(200),
+            latency_ms: 8,
+            message: "新验证结果".into(),
+        };
+        persist_validated_provider(
+            &store,
+            &credentials,
+            "provider-1",
+            &original,
+            Some("secret"),
+            &validation_models,
+            &[openai_probe],
+            &balance,
+            &snapshot,
+        )
+        .unwrap();
+
+        let endpoint_probes = store.list_endpoint_probes("provider-1").unwrap();
+        assert!(endpoint_probes.iter().any(|probe| {
+            probe.capability == ApiCapability::OpenAiResponses
+                && probe.detail.as_deref() == Some("新验证结果")
+        }));
+        assert!(endpoint_probes.iter().any(|probe| {
+            probe.capability == ApiCapability::AnthropicMessages
+                && probe.detail.as_deref() == Some("旧验证结果")
+        }));
+
+        let model_probes = store.list_model_probes("provider-1").unwrap();
+        assert!(model_probes.iter().any(|probe| {
+            probe.capability == ApiCapability::OpenAiResponses
+                && probe.detail.as_deref() == Some("新验证结果")
+        }));
+        assert!(model_probes.iter().any(|probe| {
+            probe.capability == ApiCapability::AnthropicMessages
+                && probe.detail.as_deref() == Some("旧验证结果")
+        }));
+    }
+
+    #[test]
+    fn supplemental_validation_persists_without_capability_input_change() {
+        let store = ConfigStore::open_in_memory().unwrap();
+        let credentials = MemoryCredentialStore::default();
+        let original = draft("Before");
+        let validation_models = vec![ProviderValidationModel {
+            protocol: Protocol::OpenAi,
+            model_id: "Model-X".into(),
+        }];
+        store.save_provider("provider-1", &original).unwrap();
+        store
+            .replace_provider_validation_models("provider-1", &validation_models)
+            .unwrap();
+        credentials.put("provider-1", "secret").unwrap();
+        let balance = default_balance_config("provider-1");
+        store.save_balance_config(&balance).unwrap();
+        let snapshot = ProviderSaveSnapshot::capture(&store, &credentials, "provider-1").unwrap();
+
+        persist_validated_provider(
+            &store,
+            &credentials,
+            "provider-1",
+            &original.clone(),
+            Some("secret"),
+            &validation_models,
+            &[successful_probe()],
+            &balance,
+            &snapshot,
+        )
+        .unwrap();
+
+        let stored = store.list_endpoint_probes("provider-1").unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].capability, ApiCapability::OpenAiResponses);
+        assert_eq!(stored[0].status, ProbeStatus::Success);
+
+        let rejected = normalized_capability_probes(
+            &original,
+            &validation_models,
+            vec![
+                successful_probe(),
+                CapabilityProbeResult {
+                    capability: ApiCapability::AnthropicMessages,
+                    ..successful_probe()
+                },
+            ],
+        );
+        assert_eq!(rejected, vec![successful_probe()]);
+    }
+
+    #[test]
     fn stale_save_snapshot_cannot_overwrite_a_newer_provider_update() {
         let store = ConfigStore::open_in_memory().unwrap();
         let credentials = MemoryCredentialStore::default();
@@ -1440,6 +1688,74 @@ mod tests {
         OutboundHttpClient::direct_for_tests(ProxyState::from_resolver(Arc::new(
             StaticProxyResolver::direct(),
         )))
+    }
+
+    #[test]
+    fn enabled_endpoints_do_not_require_validation_models() {
+        let mut draft = ProviderDraft {
+            name: "Provider".into(),
+            website_url: String::new(),
+            base_url: String::new(),
+            full_url: false,
+            use_system_proxy: false,
+            endpoints: vec![
+                ProviderEndpointDraft {
+                    protocol: Protocol::OpenAi,
+                    base_url: "https://openai.example.com/v1".into(),
+                    priority: 1,
+                    enabled: true,
+                },
+                ProviderEndpointDraft {
+                    protocol: Protocol::Anthropic,
+                    base_url: "https://anthropic.example.com".into(),
+                    priority: 2,
+                    enabled: true,
+                },
+            ],
+            models: vec![ProviderModelDraft {
+                protocol: Protocol::OpenAi,
+                id: "Model-X".into(),
+                source: ModelSource::Discovered,
+            }],
+        };
+
+        assert_eq!(validate_provider_validation_models(&draft, &[]), Ok(()));
+
+        draft.models.clear();
+        assert_eq!(validate_provider_validation_models(&draft, &[]), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn endpoint_inspection_without_validation_model_does_not_inject_a_model() {
+        let client = direct_client();
+        let inspection = inspect_endpoint(
+            &client,
+            ProxyPolicy::Direct,
+            Protocol::OpenAi,
+            &inspection_server().await,
+            false,
+            "secret-key",
+            "",
+        )
+        .await;
+
+        assert!(inspection.discovery_error.is_none());
+        assert_eq!(
+            inspection
+                .models
+                .iter()
+                .map(|model| model.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Model-X"]
+        );
+        assert!(
+            inspection
+                .probes
+                .iter()
+                .all(|probe| probe.model_id.is_empty())
+        );
+        assert_eq!(inspection.probes[0].status, ProbeStatus::Success);
+        assert_eq!(inspection.probes[1].status, ProbeStatus::PathUnsupported);
     }
 
     #[test]
@@ -1559,7 +1875,13 @@ mod tests {
 
         let summary = summarize_capabilities(&provider, &probes);
 
-        assert_eq!(summary.missing, vec![ApiCapability::OpenAiChatCompletions]);
+        assert_eq!(
+            summary.missing,
+            vec![
+                ApiCapability::OpenAiChatCompletions,
+                ApiCapability::OpenAiImageGeneration
+            ]
+        );
         assert_eq!(summary.validations.len(), 1);
     }
 
@@ -1609,7 +1931,7 @@ mod tests {
 
         assert_eq!(inspection.models[0].id, "Model-X");
         assert_eq!(inspection.discovery_error, None);
-        assert_eq!(inspection.probes.len(), 2);
+        assert_eq!(inspection.probes.len(), 3);
         assert_eq!(inspection.probes[0].status, ProbeStatus::Success);
         assert_eq!(inspection.probes[1].status, ProbeStatus::PathUnsupported);
     }

@@ -53,7 +53,7 @@ impl EndpointRoute {
             priority,
             enabled: true,
             circuit_state: CircuitState::Closed,
-            circuit: Circuit::new(30),
+            circuit: Circuit::new(crate::domain::health::DEFAULT_CIRCUIT_COOLDOWN_SECONDS),
         }
     }
 }

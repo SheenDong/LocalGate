@@ -80,12 +80,18 @@ fn start_router(
     let request_store = app.state::<RequestStore>().inner().clone();
     let lifecycle = app.state::<RequestLifecycleHub>().inner().clone();
     let outbound = app.state::<OutboundHttpClient>().inner().clone();
+    let image_root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("generated-images");
     let started = tauri::async_runtime::block_on(RouterRuntime::start_observed(
         &store,
         credentials.0.as_ref(),
         request_store,
         lifecycle,
         outbound,
+        image_root,
     ))
     .map_err(|error| error.to_string())?;
     let generation = app

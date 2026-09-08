@@ -89,7 +89,18 @@ async fn wait_for_phase(
 }
 
 async fn spawn_upstream(response_status: StatusCode, body: &'static str) -> SocketAddr {
-    let app = Router::new().fallback(any(move || async move { (response_status, body) }));
+    spawn_delayed_upstream(response_status, body, Duration::ZERO).await
+}
+
+async fn spawn_delayed_upstream(
+    response_status: StatusCode,
+    body: &'static str,
+    delay: Duration,
+) -> SocketAddr {
+    let app = Router::new().fallback(any(move || async move {
+        sleep(delay).await;
+        (response_status, body)
+    }));
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();
@@ -166,10 +177,16 @@ fn endpoint(id: &str, addr: SocketAddr, priority: u16) -> UpstreamEndpoint {
 
 #[tokio::test]
 async fn listener_emits_started_selected_and_finished_without_leaking_active_state() {
-    let upstream = spawn_upstream(StatusCode::OK, r#"{"output":"ok"}"#).await;
+    let upstream = spawn_delayed_upstream(
+        StatusCode::OK,
+        r#"{"output":"ok"}"#,
+        Duration::from_millis(50),
+    )
+    .await;
     let (events, sink) = lifecycle();
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: vec![endpoint("provider-a:OpenAi", upstream, 1)],
         protocol: "openai".into(),
         request_store: RequestStore::open_in_memory().unwrap(),
@@ -201,6 +218,13 @@ async fn listener_emits_started_selected_and_finished_without_leaking_active_sta
             RequestLifecyclePhase::RequestFinished,
         ]
     );
+    let selected = recorded_events(&sink)
+        .into_iter()
+        .find(|event| event.phase == RequestLifecyclePhase::RouteSelected)
+        .expect("route selected event");
+    let ingress = selected.ingress_latency_ms.expect("ingress latency");
+    let upstream = selected.upstream_latency_ms;
+    assert!(ingress < upstream.unwrap_or(u64::MAX));
     assert!(events.snapshot().requests.is_empty());
     router.shutdown().await;
 }
@@ -212,6 +236,7 @@ async fn listener_emits_selected_only_for_final_accepted_failover_provider() {
     let (events, sink) = lifecycle();
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: vec![
             endpoint("provider-a:OpenAi", rate_limited, 1),
             endpoint("provider-b:OpenAi", fallback, 2),
@@ -260,6 +285,7 @@ async fn listener_marks_dropped_response_body_as_stream_failure_without_snapshot
     let (events, sink) = lifecycle();
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: vec![endpoint("provider-a:OpenAi", upstream, 1)],
         protocol: "openai".into(),
         request_store: RequestStore::open_in_memory().unwrap(),
@@ -390,6 +416,7 @@ async fn all_upstreams_return_redacted_503_with_retry_metadata() {
     let request_store = RequestStore::open_in_memory().unwrap();
     let router = RouterService::start(RouterConfig {
         listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+        image_root: std::env::temp_dir(),
         endpoints: vec![
             UpstreamEndpoint {
                 id: "first-provider".into(),
@@ -468,6 +495,7 @@ async fn routing_failure_history_is_visible_when_terminal_event_is_published() {
     });
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: Vec::new(),
         protocol: "openai".into(),
         request_store: store,
@@ -522,6 +550,7 @@ async fn listener_uses_reloaded_endpoints_without_rebinding_the_port() {
     let upstream = spawn_upstream(StatusCode::OK, "reloaded").await;
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: Vec::new(),
         protocol: "openai".into(),
         request_store: RequestStore::open_in_memory().unwrap(),
@@ -649,8 +678,8 @@ async fn versioned_base_url_does_not_duplicate_the_v1_path_prefix() {
 }
 
 #[tokio::test]
-async fn snapshot_routes_responses_only_to_the_verified_model_provider() {
-    let rejected = spawn_upstream(StatusCode::INTERNAL_SERVER_ERROR, "must-not-hit").await;
+async fn snapshot_includes_declared_models_and_fails_over_to_verified_provider() {
+    let rejected = spawn_upstream(StatusCode::SERVICE_UNAVAILABLE, "must-not-hit").await;
     let accepted = spawn_upstream(StatusCode::OK, "from-verified").await;
     let store = ConfigStore::open_in_memory().unwrap();
     for (id, address, priority, model_probe) in [
@@ -709,11 +738,12 @@ async fn snapshot_routes_responses_only_to_the_verified_model_provider() {
     let snapshot = std::sync::Arc::new(RoutingSnapshot::build(&store, &credentials, 1));
     assert_eq!(
         snapshot.candidate_ids(ApiCapability::OpenAiResponses, "gpt-5.6-sol"),
-        vec!["provider-b"]
+        vec!["provider-a", "provider-b"]
     );
 
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: Vec::new(),
         protocol: "openai".into(),
         request_store: RequestStore::open_in_memory().unwrap(),
@@ -741,6 +771,7 @@ async fn snapshot_without_a_model_candidate_returns_protocol_consistent_error() 
     let snapshot = std::sync::Arc::new(RoutingSnapshot::build(&store, &credentials, 1));
     let router = RouterService::start(RouterConfig {
         listen_addr: "127.0.0.1:0".parse().unwrap(),
+        image_root: std::env::temp_dir(),
         endpoints: Vec::new(),
         protocol: "anthropic".into(),
         request_store: RequestStore::open_in_memory().unwrap(),

@@ -1,6 +1,6 @@
 export type Protocol = "OpenAi" | "Anthropic";
 export type ProviderLogoState = "Missing" | "Loading" | "Cached" | "Failed";
-export type ApiCapability = "openai_responses" | "openai_chat_completions" | "anthropic_messages";
+export type ApiCapability = "openai_responses" | "openai_chat_completions" | "openai_image_generation" | "anthropic_messages";
 export type ProbeStatus = "success" | "network_failure" | "authentication_failure" | "path_unsupported" | "model_unavailable" | "rate_limited" | "upstream_failure";
 export type ModelSource = "discovered" | "manual";
 
@@ -38,6 +38,7 @@ export interface ProviderSaveRequest {
   draft: ProviderDraft;
   apiKey: string | null;
   validationModels: ProviderValidationModel[];
+  capabilityProbes: CapabilityProbeResult[];
   balanceDraft: BalanceQueryConfig;
 }
 

@@ -61,6 +61,7 @@ function userFacingDiscoveryError(reason: unknown) {
 
 function capabilityLabel(capability: string) {
   if (capability === "openai_responses" || capability === "open_ai_responses") return "Responses API";
+  if (capability === "openai_image_generation") return "OpenAI Image Generation";
   if (capability === "openai_chat_completions" || capability === "open_ai_chat_completions") return "Chat Completions API";
   if (capability === "anthropic_messages") return "Messages API";
   return "未知 API 能力";
@@ -180,12 +181,9 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
             : "";
 
   function isConfigured(protocol: Protocol) {
-    const validationModel = validationModels[protocol].trim();
     return hasApiKey
       && validUrl(effectiveProviderAddress(baseUrl, urls[protocol]))
-      && Number(priorities[protocol]) >= 1
-      && Boolean(validationModel)
-      && models.some((model) => model.protocol === protocol && model.id === validationModel);
+      && Number(priorities[protocol]) >= 1;
   }
 
   function markDirty() {
@@ -295,7 +293,7 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
       const available = new Set(protocolModels.map((model) => model.id));
       return {
         ...current,
-        [protocol]: available.has(current[protocol]) ? current[protocol] : protocolModels[0]?.id ?? "",
+        [protocol]: available.has(current[protocol]) ? current[protocol] : "",
       };
     });
     invalidate(protocol);
@@ -332,8 +330,11 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
       } else {
         setCatalogStates((current) => ({ ...current, [protocol]: "success" }));
       }
-      if (!inspection.probes.some((probe) => probe.status === "success")) {
-        throw new Error(failureSummary(inspection.probes) || "没有通过任何实际 API 能力验证");
+      // 供应商接入只验证地址和密钥；模型不存在或限流不代表端点不可用。
+      const endpointVerified = !inspection.discoveryError
+        || inspection.probes.some((probe) => probe.status === "success" || probe.status === "model_unavailable" || probe.status === "rate_limited");
+      if (!endpointVerified) {
+        throw new Error(failureSummary(inspection.probes) || "没有通过实际端点验证");
       }
       setEnabled((current) => ({ ...current, [protocol]: true }));
       setStates((current) => ({ ...current, [protocol]: "verified" }));
@@ -352,6 +353,12 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
     setProbes((current) => ({ ...current, [protocol]: [] }));
     setStates((current) => ({ ...current, [protocol]: "closed" }));
     markDirty();
+  }
+
+  function capabilityDrafts(): CapabilityProbeResult[] {
+    return protocols
+      .filter((protocol) => enabled[protocol])
+      .flatMap((protocol) => probes[protocol]);
   }
 
   function endpointDrafts(): ProviderDraft["endpoints"] {
@@ -392,6 +399,7 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
           const modelId = validationModels[protocol].trim();
           return Boolean(modelId) && models.some((model) => model.protocol === protocol && model.id === modelId);
         }).map((protocol) => ({ protocol, modelId: validationModels[protocol].trim() })),
+        capabilityProbes: capabilityDrafts(),
         balanceDraft,
       });
     } catch (reason) {
@@ -404,8 +412,8 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
   function catalogHint(protocol: Protocol) {
     if (catalogStates[protocol] === "loading") return { text: "正在读取模型目录", tone: "" };
     if (catalogStates[protocol] === "success") return { text: `模型目录已发现 ${discoveredModels.filter((model) => model.protocol === protocol).length} 个`, tone: "" };
-    if (catalogStates[protocol] === "unsupported") return { text: "未提供模型列表，可手工添加", tone: " is-warning" };
-    if (catalogStates[protocol] === "error") return { text: "模型目录读取失败，可重试或手工添加", tone: " is-danger" };
+    if (catalogStates[protocol] === "unsupported") return { text: "未提供模型列表，可自定义模型", tone: " is-warning" };
+    if (catalogStates[protocol] === "error") return { text: "模型目录读取失败，可重试或自定义模型", tone: " is-danger" };
     return { text: "尚未读取模型目录", tone: "" };
   }
 
@@ -478,7 +486,7 @@ export function ProviderEditor({ onSaved, onCancel, onDiscover, onInspect, onRea
                   </div>
                   <p className={`provider-onboarding-hint${hint.tone}`}>{hint.text}</p>
                   <div className="provider-endpoint-card__row">
-                    <label className="form-field"><span>连接验证模型</span><select aria-label={`${label} 连接验证模型`} className="provider-validation-select" disabled={protocolModels.length === 0} onChange={(event) => handleValidationModelChange(protocol, event.target.value)} value={validationModels[protocol]}>{protocolModels.length === 0 && <option value="">请先配置模型</option>}{protocolModels.map((model) => <option key={model.id} value={model.id}>{model.id}</option>)}</select></label>
+                    <label className="form-field"><span>连接验证模型（可选）</span><select aria-label={`${label} 连接验证模型`} className="provider-validation-select" onChange={(event) => handleValidationModelChange(protocol, event.target.value)} value={validationModels[protocol]}><option value="">仅校验端点</option>{protocolModels.map((model) => <option key={model.id} value={model.id}>{model.id}</option>)}</select></label>
                     <label className="form-field"><span>优先级</span><input aria-label={`${label} 优先级`} min="1" onChange={(event) => handlePriorityChange(protocol, event.target.value)} type="number" value={priorities[protocol]} /></label>
                   </div>
                   {probes[protocol].length > 0 && <ul aria-label={`${label} 能力验证结果`} className="provider-capability-list">{probes[protocol].map((probe) => <li aria-label={`${capabilityLabel(probe.capability)} ${probeStatusText(probe.status)}`} className={`is-${probe.status}`} key={probe.capability}><span>{capabilityLabel(probe.capability)}</span></li>)}</ul>}

@@ -71,20 +71,20 @@ describe("供应商接入模型抽屉", () => {
       />,
     );
 
-    expect(screen.getByRole("tab", { name: "手工添加" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "自定义模型" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("供应商未提供模型列表")).toBeVisible();
 
-    fireEvent.change(screen.getByRole("textbox", { name: "手工模型 ID" }), { target: { value: "  Model-X  " } });
+    fireEvent.change(screen.getByRole("textbox", { name: "自定义模型 ID" }), { target: { value: "  Model-X  " } });
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "手工模型 ID" }), { target: { value: "Model-X" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "自定义模型 ID" }), { target: { value: "Model-X" } });
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     expect(screen.getByRole("status")).toHaveTextContent("该模型已在接入集合中");
 
-    fireEvent.change(screen.getByRole("textbox", { name: "手工模型 ID" }), { target: { value: "model-x" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "自定义模型 ID" }), { target: { value: "model-x" } });
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     expect(screen.getByText("已选择 2 个")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "删除模型 Model-X" }));
+    fireEvent.click(screen.getByRole("button", { name: "删除自定义模型 Model-X" }));
     fireEvent.click(screen.getByRole("button", { name: "应用选择" }));
 
     expect(onApply).toHaveBeenCalledWith([openAiModel("model-x", "manual")]);

@@ -35,8 +35,8 @@ function fillNewProvider() {
 
 async function addManualModel(protocolLabel: "OpenAI" | "Anthropic", modelId: string) {
   fireEvent.click(screen.getByRole("button", { name: `配置 ${protocolLabel} 接入模型` }));
-  fireEvent.click(await screen.findByRole("tab", { name: "手工添加" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "手工模型 ID" }), { target: { value: modelId } });
+  fireEvent.click(await screen.findByRole("tab", { name: "自定义模型" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "自定义模型 ID" }), { target: { value: modelId } });
   fireEvent.click(screen.getByRole("button", { name: "添加" }));
   fireEvent.click(screen.getByRole("button", { name: "应用选择" }));
 }
@@ -220,7 +220,7 @@ describe("供应商编辑器", () => {
 
     fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-secret" } });
     fireEvent.change(screen.getByLabelText("OpenAI API 地址（可选）"), { target: { value: "https://api.example.com/v1" } });
-    expect(openAiToggle).toBeDisabled();
+    expect(openAiToggle).toBeEnabled();
     expect(anthropicToggle).toBeDisabled();
     expect(screen.getAllByText("尚未读取模型目录")).toHaveLength(2);
   });
@@ -286,19 +286,23 @@ describe("供应商编辑器", () => {
     fireEvent.click(screen.getByRole("button", { name: "应用选择" }));
 
     expect(screen.getByText("已选择 1 个")).toBeVisible();
-    expect(screen.getByLabelText("OpenAI 连接验证模型")).toHaveValue("model-b");
+    expect(screen.getByLabelText("OpenAI 连接验证模型")).toHaveValue("");
     fireEvent.click(screen.getByLabelText("启用 OpenAI 协议"));
     await waitFor(() => expect(screen.getByLabelText("启用 OpenAI 协议")).toBeChecked());
-    expect(onInspect).toHaveBeenCalledWith(expect.objectContaining({ validationModelId: "model-b" }));
+    expect(onInspect).toHaveBeenCalledWith(expect.objectContaining({ validationModelId: "" }));
 
     fireEvent.click(screen.getByRole("button", { name: "保存供应商" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
       draft: expect.objectContaining({ models: [{ protocol: "OpenAi", id: "model-b", source: "discovered" }] }),
-      validationModels: [{ protocol: "OpenAi", modelId: "model-b" }],
+      validationModels: [],
+      capabilityProbes: [
+        { capability: "openai_responses", modelId: "model-b", status: "success", statusCode: 200, latencyMs: 8, message: "能力验证成功" },
+        { capability: "openai_chat_completions", modelId: "model-b", status: "path_unsupported", statusCode: 404, latencyMs: 7, message: "路径不支持" },
+      ],
     })));
   });
 
-  it("将模型目录的 HTTP 404 归类为不支持并直接提供手工添加", async () => {
+  it("将模型目录的 HTTP 404 归类为不支持并直接提供自定义模型", async () => {
     const onDiscover = vi.fn().mockRejectedValue(new Error("HTTP 404: Not Found"));
     render(<ProviderEditor onDiscover={onDiscover} />);
     fillNewProvider();
@@ -306,7 +310,7 @@ describe("供应商编辑器", () => {
     fireEvent.click(screen.getByRole("button", { name: "配置 OpenAI 接入模型" }));
 
     expect(await screen.findByText("供应商未提供模型列表")).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("tab", { name: "手工添加" })).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "自定义模型" })).toHaveAttribute("aria-selected", "true"));
     expect(screen.queryByText("模型目录读取失败")).not.toBeInTheDocument();
   });
 
@@ -338,7 +342,7 @@ describe("供应商编辑器", () => {
     fillNewProvider();
 
     const toggle = screen.getByLabelText("启用 OpenAI 协议");
-    expect(toggle).toBeDisabled();
+    expect(toggle).toBeEnabled();
     await addManualModel("OpenAI", "Model-X");
     expect(toggle).toBeEnabled();
     fireEvent.click(toggle);
@@ -352,7 +356,7 @@ describe("供应商编辑器", () => {
       useSystemProxy: false,
       apiKey: "sk-secret",
       providerId: null,
-      validationModelId: "Model-X",
+      validationModelId: "",
     });
 
     resolveInspection?.({
@@ -380,6 +384,31 @@ describe("供应商编辑器", () => {
         models: [{ protocol: "OpenAi", id: "Model-X", source: "manual" }],
       },
       apiKey: "sk-secret",
+      validationModels: [],
+    })));
+  });
+
+  it("验证模型不可用时不阻断供应商接入", async () => {
+    const onInspect = vi.fn().mockResolvedValue({
+      models: [{ protocol: "OpenAi", id: "Model-X", source: "manual" }],
+      discoveryError: "模型列表不可用",
+      probes: [
+        { capability: "openai_responses", modelId: "Model-X", status: "model_unavailable", statusCode: 400, latencyMs: 8, message: "验证模型不存在或当前账号无权使用" },
+        { capability: "openai_chat_completions", modelId: "Model-X", status: "model_unavailable", statusCode: 400, latencyMs: 7, message: "验证模型不存在或当前账号无权使用" },
+      ],
+    });
+    const onSaved = vi.fn();
+    render(<ProviderEditor onInspect={onInspect} onSaved={onSaved} />);
+    fillNewProvider();
+    await addManualModel("OpenAI", "Model-X");
+    fireEvent.change(screen.getByLabelText("OpenAI 连接验证模型"), { target: { value: "Model-X" } });
+
+    const toggle = screen.getByLabelText("启用 OpenAI 协议");
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(toggle).toBeChecked());
+    fireEvent.click(screen.getByRole("button", { name: "保存供应商" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
       validationModels: [{ protocol: "OpenAi", modelId: "Model-X" }],
     })));
   });
@@ -401,7 +430,7 @@ describe("供应商编辑器", () => {
     const toggle = screen.getByLabelText("启用 OpenAI 协议");
     fireEvent.click(toggle);
     expect(await screen.findAllByLabelText(/鉴权失败/)).toHaveLength(2);
-    expect(screen.getByText("未提供模型列表，可手工添加")).toBeVisible();
+    expect(screen.getByText("未提供模型列表，可自定义模型")).toBeVisible();
     expect(toggle).not.toBeChecked();
     expect(toggle).toBeEnabled();
 
@@ -417,7 +446,7 @@ describe("供应商编辑器", () => {
         models: [{ protocol: "OpenAi", id: "Model-X", source: "manual" }],
       },
       apiKey: "sk-secret",
-      validationModels: [{ protocol: "OpenAi", modelId: "Model-X" }],
+      validationModels: [],
     })));
   });
 

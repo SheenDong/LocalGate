@@ -267,7 +267,7 @@ describe("client access page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "配置 Codex 模型" }));
     const dialog = await screen.findByRole("dialog", { name: "Codex 的模型" });
     const unavailable = await within(dialog).findByRole("checkbox", { name: /glm-5.2/ });
-    expect(unavailable).toBeDisabled();
+    expect(unavailable).not.toBeDisabled();
     expect(within(dialog).getByText("所有来源均验证失败")).toBeVisible();
     fireEvent.change(within(dialog).getByRole("searchbox", { name: "搜索模型" }), {
       target: { value: "not-found" },

@@ -17,8 +17,14 @@ export interface ProviderListProps {
   balances?: BalanceCatalog;
 }
 
+const protocolDisplayOrder: Record<Protocol, number> = {
+  OpenAi: 0,
+  Anthropic: 1,
+};
+
 function enabledProtocols(provider: ProviderSummary): Protocol[] {
-  return [...new Set(provider.endpoints.filter((endpoint) => endpoint.enabled).map((endpoint) => endpoint.protocol))];
+  return [...new Set(provider.endpoints.filter((endpoint) => endpoint.enabled).map((endpoint) => endpoint.protocol))]
+    .sort((left, right) => protocolDisplayOrder[left] - protocolDisplayOrder[right]);
 }
 
 function providerStatus(provider: ProviderSummary) {

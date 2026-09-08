@@ -112,6 +112,22 @@ describe("供应商列表", () => {
     expect(container.querySelector(".provider-row")).not.toBeInTheDocument();
   });
 
+  it("混合协议标签始终按 OpenAI 和 Anthropic 顺序展示", () => {
+    const mixed = {
+      ...providers[0],
+      id: "provider-mixed",
+      name: "Atlas",
+      endpoints: [
+        { protocol: "Anthropic" as const, baseUrl: "https://api.example.com", priority: 1, enabled: true },
+        { protocol: "OpenAi" as const, baseUrl: "https://api.example.com", priority: 2, enabled: true },
+      ],
+    };
+    render(<ProviderList catalog={{ ...catalog(), providers: [mixed] }} />);
+
+    const labels = screen.getAllByText(/^(OpenAI|Anthropic)$/);
+    expect(labels.map((item) => item.textContent?.replace(/^(O|A)/, ""))).toEqual(["OpenAI", "Anthropic"]);
+  });
+
   it("将搜索与添加供应商放在同一个页头动作区", () => {
     const { container } = render(<ProviderList catalog={catalog()} />);
     const actions = container.querySelector(".page-header__actions");

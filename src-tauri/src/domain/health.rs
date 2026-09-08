@@ -4,37 +4,43 @@ mod tests {
 
     #[test]
     fn opens_after_two_retryable_failures() {
-        let mut circuit = Circuit::new(30);
+        let mut circuit = Circuit::new(super::DEFAULT_CIRCUIT_COOLDOWN_SECONDS);
         circuit.record_failure(FailureKind::Connection, 100, None);
         assert_eq!(circuit.state(100), CircuitState::Closed);
         circuit.record_failure(FailureKind::Timeout, 101, None);
-        assert_eq!(circuit.state(101), CircuitState::Open { retry_at: 131 });
+        assert_eq!(circuit.state(101), CircuitState::Open { retry_at: 401 });
     }
 
     #[test]
-    fn auth_failure_opens_immediately_and_retry_after_controls_cooldown() {
-        let mut circuit = Circuit::new(30);
+    fn auth_failure_opens_immediately_and_retry_after_cannot_shorten_cooldown() {
+        let mut circuit = Circuit::new(super::DEFAULT_CIRCUIT_COOLDOWN_SECONDS);
         circuit.record_failure(FailureKind::Authentication, 100, Some(90));
-        assert_eq!(circuit.state(100), CircuitState::Open { retry_at: 190 });
-        assert_eq!(circuit.state(189), CircuitState::Open { retry_at: 190 });
-        assert_eq!(circuit.state(190), CircuitState::ProbeReady);
+        assert_eq!(circuit.state(100), CircuitState::Open { retry_at: 400 });
+        assert_eq!(circuit.state(399), CircuitState::Open { retry_at: 400 });
+        assert_eq!(circuit.state(400), CircuitState::ProbeReady);
+
+        let mut circuit = Circuit::new(super::DEFAULT_CIRCUIT_COOLDOWN_SECONDS);
+        circuit.record_failure(FailureKind::Authentication, 100, Some(600));
+        assert_eq!(circuit.state(100), CircuitState::Open { retry_at: 700 });
     }
 
     #[test]
     fn two_probe_successes_enter_stabilization_before_closing() {
-        let mut circuit = Circuit::new(30);
+        let mut circuit = Circuit::new(super::DEFAULT_CIRCUIT_COOLDOWN_SECONDS);
         circuit.record_failure(FailureKind::Authentication, 100, None);
-        assert!(circuit.begin_probe(130));
-        circuit.record_success(131);
-        assert_eq!(circuit.state(131), CircuitState::Probing { successes: 1 });
-        circuit.record_success(132);
+        assert!(circuit.begin_probe(400));
+        circuit.record_success(401);
+        assert_eq!(circuit.state(401), CircuitState::Probing { successes: 1 });
+        circuit.record_success(402);
         assert_eq!(
-            circuit.state(150),
-            CircuitState::Stabilizing { ready_at: 162 }
+            circuit.state(410),
+            CircuitState::Stabilizing { ready_at: 432 }
         );
-        assert_eq!(circuit.state(162), CircuitState::Closed);
+        assert_eq!(circuit.state(432), CircuitState::Closed);
     }
 }
+pub const DEFAULT_CIRCUIT_COOLDOWN_SECONDS: u64 = 300;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
     Connection,
@@ -81,7 +87,7 @@ impl Circuit {
         let immediate = matches!(kind, FailureKind::Authentication);
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         if immediate || self.consecutive_failures >= 2 {
-            let cooldown = retry_after.unwrap_or(self.cooldown_seconds);
+            let cooldown = retry_after.unwrap_or(0).max(self.cooldown_seconds);
             self.state = CircuitState::Open {
                 retry_at: now.saturating_add(cooldown),
             };
